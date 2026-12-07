@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Physics Sandbox · AppliedPhysicsPlayground</title>
-<meta name="description" content="Interactive physics simulators in the browser: tokamak fusion, fission power plants, a national grid at 50 Hz, launch to orbit, orbital docking, atmospheric entry and a 3D lunar lander.">
+<meta name="description" content="Interactive physics simulators in the browser: tokamak fusion, fission power plants, a national grid at 50 Hz, an electronics bench with logic gates and exploding capacitors, launch to orbit, orbital docking, atmospheric entry and a 3D lunar lander.">
 <meta name="theme-color" content="#0b0d10">
 <meta property="og:title" content="Physics Sandbox">
 <meta property="og:description" content="Run a reactor, keep the grid at 50 Hz, fly a rocket to orbit, dock, re-enter and land on the Moon — all on real physics models.">
@@ -50,7 +50,7 @@ li{font-size:12.5px;padding:3px 9px;border-radius:6px;border:1px solid var(--lin
 .go{margin-top:auto;padding-top:8px;font-weight:600;display:flex;align-items:center;gap:8px}
 .go i{font-style:normal;transition:transform .2s}
 .card:hover .go i{transform:translateX(4px)}
-.fusion .go{color:var(--pink)}.fission .go{color:var(--cher)}.gridc .go{color:var(--grn)}.launch .go{color:var(--org)}.dock .go{color:var(--ice)}.lander .go{color:var(--gold)}.entry .go{color:var(--red)}
+.circ .go{color:#b38cff}.fusion .go{color:var(--pink)}.fission .go{color:var(--cher)}.gridc .go{color:var(--grn)}.launch .go{color:var(--org)}.dock .go{color:var(--ice)}.lander .go{color:var(--gold)}.entry .go{color:var(--red)}
 footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--dim);font-size:13px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 footer a{color:var(--mute)}footer a:hover{color:var(--ink)}
 @media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.card.wide{grid-template-columns:minmax(0,1fr)}.card.wide canvas{aspect-ratio:16/9;height:auto;border-right:0;border-bottom:1px solid var(--line)}header{grid-template-columns:minmax(0,1fr);padding-top:36px}.stats{text-align:left}}
@@ -63,9 +63,9 @@ footer a{color:var(--mute)}footer a:hover{color:var(--ink)}
     <div>
       <div class="kicker"><img src="favicon.svg" alt="">Physics Sandbox</div>
       <h1>Run a reactor. Fly a spacecraft.<br><span>Break it. Fix it.</span></h1>
-      <p class="lede">Hands-on simulators built from real physics models: control the plasma or the chain reaction, keep a national grid at 50 Hz, then fly a rocket to orbit, dock with a station, land on the Moon and bring a capsule home through the fire.</p>
+      <p class="lede">Hands-on simulators built from real physics models: control the plasma or the chain reaction, keep a national grid at 50 Hz, build circuits and blow their fuses, then fly a rocket to orbit, dock with a station, land on the Moon and bring a capsule home through the fire.</p>
     </div>
-    <div class="stats"><div><b>7</b>simulators</div><div><b>0</b>installs</div><div><b>100%</b>in-browser</div></div>
+    <div class="stats"><div><b>8</b>simulators</div><div><b>0</b>installs</div><div><b>100%</b>in-browser</div></div>
   </header>
 
   <main class="grid">
@@ -96,6 +96,18 @@ footer a{color:var(--mute)}footer a:hover{color:var(--ink)}
         <p>Keep generation and demand balanced every second from 05:00 to midnight. Lose a nuclear unit at sunny noon and watch low inertia turn a trip into a cascade — unless your batteries catch it.</p>
         <ul><li>Swing equation & inertia</li><li>Droop · AGC · FFR</li><li>Merit-order dispatch</li><li>UFLS & loss-of-mains</li><li>Duck curve · storm · TV pickup</li></ul>
         <span class="go">Open grid console <i>→</i></span>
+      </div>
+    </a>
+
+    <div class="group"><h3>Electronics</h3><span>Circuit simulator · 38 components · logic gates</span></div>
+    <a class="card circ wide" href="circuits/" aria-label="Open Circuit Lab, the applied electronics simulator">
+      <canvas data-anim="circ" aria-hidden="true"></canvas>
+      <span class="new">NEW</span>
+      <div class="body">
+        <div class="title"><h2>Circuit Lab</h2><span class="tag">Build · measure · break</span></div>
+        <p>An electronics bench on a real circuit solver: wire up batteries, resistors, LEDs, capacitors, fuses, transistors, relays, motors and logic gates, read every voltage and current, then short it, over-volt it or wire it backwards and watch what fails — and why.</p>
+        <ul><li>Nodal analysis + Newton</li><li>Live V, I, P and temperature</li><li>Fuses blow · caps explode</li><li>Oscilloscope</li><li>Gates, flip-flops, counters</li><li>12 guided experiments</li></ul>
+        <span class="go">Open Circuit Lab <i>→</i></span>
       </div>
     </a>
 
@@ -153,6 +165,39 @@ const io = new IntersectionObserver(es => es.forEach(e => { const v = views.get(
 document.querySelectorAll('canvas[data-anim]').forEach(cv => { views.set(cv, { c: cv.getContext('2d'), W: 0, H: 0, visible: true, k: cv.dataset.anim }); size(cv); ro.observe(cv); io.observe(cv); });
 
 const A = {};
+// circuit lab: a battery–resistor–LED loop with current dots, a gate blinking, and a capacitor that keeps exploding
+const cP = [];
+A.circ = (c, W, H, t) => {
+  const s = Math.min(W / 16, H / 9), x0 = W / 2 - 6 * s, x1 = W / 2 + 6 * s, y0 = H / 2 - 2.6 * s, y1 = H / 2 + 2.6 * s;
+  c.fillStyle = 'rgba(120,135,150,.18)'; for (let x = (W / 2) % s; x < W; x += s) for (let y = (H / 2) % s; y < H; y += s) c.fillRect(x - 0.6, y - 0.6, 1.2, 1.2);
+  const cyc = (t % 9) / 9, boom = cyc > 0.72, k = boom ? Math.min(1, (cyc - 0.72) * 6) : 0;
+  const loop = [[x0, y1], [x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  c.lineCap = 'round'; c.lineWidth = Math.max(2, s * 0.16);
+  for (let i = 0; i < 4; i++) { const [a, b] = [loop[i], loop[i + 1]]; c.strokeStyle = i < 2 ? '#ffc857' : i === 2 ? '#c9a24a' : '#6b7682'; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }
+  const L = 2 * (x1 - x0) + 2 * (y1 - y0), sp = s, ph = (t * s * 2.2) % sp; c.fillStyle = 'rgba(255,236,190,.9)';
+  for (let d = ph; d < L; d += sp) { let r = d, P; for (let i = 0; i < 4; i++) { const [a, b] = [loop[i], loop[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (r <= l) { P = [a[0] + (b[0] - a[0]) * r / l, a[1] + (b[1] - a[1]) * r / l]; break; } r -= l; } if (P) { c.beginPath(); c.arc(P[0], P[1], s * 0.09, 0, 7); c.fill(); } }
+  // battery
+  c.fillStyle = '#1c2a44'; c.fillRect(x0 - 0.7 * s, H / 2 - 1.3 * s, 1.4 * s, 2.6 * s); c.fillStyle = '#e8b32b'; c.fillRect(x0 - 0.7 * s, H / 2 - 0.4 * s, 1.4 * s, 0.9 * s);
+  // resistor with bands
+  const rx = W / 2 - 2.2 * s; c.fillStyle = '#d8be8e'; c.beginPath(); c.roundRect(rx - 1.2 * s, y0 - 0.4 * s, 2.4 * s, 0.8 * s, 0.35 * s); c.fill();
+  ['#ffc857', '#b38cff', '#7a4a20', '#c9a227'].forEach((col, i) => { c.fillStyle = col; c.fillRect(rx - 0.8 * s + i * 0.45 * s, y0 - 0.42 * s, 0.18 * s, 0.84 * s); });
+  // LED
+  const lx = W / 2 + 2.6 * s, on = 0.6 + 0.4 * Math.sin(t * 3);
+  c.save(); c.globalCompositeOperation = 'lighter'; const g = c.createRadialGradient(lx, y0 - 1.1 * s, 0, lx, y0 - 1.1 * s, 3 * s); g.addColorStop(0, `rgba(255,70,70,${0.7 * on})`); g.addColorStop(1, 'rgba(255,70,70,0)'); c.fillStyle = g; c.beginPath(); c.arc(lx, y0 - 1.1 * s, 3 * s, 0, 7); c.fill(); c.restore();
+  c.fillStyle = `rgba(255,${Math.round(70 + 120 * on)},${Math.round(70 + 100 * on)},1)`; c.beginPath(); c.arc(lx, y0 - 1.1 * s, 0.5 * s, Math.PI, 0); c.lineTo(lx + 0.5 * s, y0 - 0.4 * s); c.lineTo(lx - 0.5 * s, y0 - 0.4 * s); c.fill();
+  // gate on the right leg
+  c.fillStyle = '#4fb6ff'; c.beginPath(); c.moveTo(x1 - 0.9 * s, H / 2 - 1 * s); c.lineTo(x1 - 0.2 * s, H / 2 - 1 * s); c.arc(x1 - 0.2 * s, H / 2, 1 * s, -Math.PI / 2, Math.PI / 2); c.lineTo(x1 - 0.9 * s, H / 2 + 1 * s); c.fill();
+  c.fillStyle = '#0b0d10'; c.font = `700 ${Math.round(s * 0.42)}px JetBrains Mono, monospace`; c.textAlign = 'center'; c.fillText('AND', x1 - 0.15 * s, H / 2 + 0.15 * s); c.textAlign = 'left';
+  // electrolytic on the bottom leg: heats, bulges, bursts
+  const cx = W / 2, heat = Math.min(1, cyc / 0.72), bul = boom ? 0 : heat * heat * 0.25;
+  if (!boom) { c.fillStyle = '#243f99'; c.beginPath(); c.roundRect(cx - 1.1 * s, y1 - (0.85 + bul) * s, 2.2 * s, (1.7 + 2 * bul) * s, 0.3 * s); c.fill(); c.fillStyle = '#c8d0dc'; c.fillRect(cx + 0.5 * s, y1 - (0.85 + bul) * s, 0.3 * s, (1.7 + 2 * bul) * s);
+    c.fillStyle = `rgba(255,90,30,${0.55 * heat * heat})`; c.beginPath(); c.roundRect(cx - 1.1 * s, y1 - (0.85 + bul) * s, 2.2 * s, (1.7 + 2 * bul) * s, 0.3 * s); c.fill(); }
+  else { c.fillStyle = '#2a2520'; c.beginPath(); c.roundRect(cx - 1.1 * s, y1 - 0.85 * s, 2.2 * s, 1.7 * s, 0.3 * s); c.fill();
+    if (!reduce && k < 0.2) for (let i = 0; i < 10; i++) { const a = Math.random() * 6.283, v = 2 + Math.random() * 6; cP.push({ x: cx, y: y1, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 3, l: 0, sm: Math.random() < 0.4 }); }
+    if (k < 0.35) { c.save(); c.globalCompositeOperation = 'lighter'; const fg = c.createRadialGradient(cx, y1, 0, cx, y1, 5 * s * (0.4 + k)); fg.addColorStop(0, `rgba(255,240,200,${0.9 * (1 - k / 0.35)})`); fg.addColorStop(1, 'rgba(255,200,120,0)'); c.fillStyle = fg; c.beginPath(); c.arc(cx, y1, 5 * s, 0, 7); c.fill(); c.restore(); } }
+  for (let i = cP.length - 1; i >= 0; i--) { const q = cP[i]; q.l += 0.016; if (q.l > (q.sm ? 1.6 : 0.7)) { cP.splice(i, 1); continue; } q.x += q.vx; q.y += q.vy; q.vy += q.sm ? -0.06 : 0.3; if (q.sm) { q.vx *= 0.92; q.vy *= 0.92; c.fillStyle = `rgba(110,115,125,${0.35 * (1 - q.l / 1.6)})`; c.beginPath(); c.arc(q.x, q.y, s * (0.3 + q.l * 0.6), 0, 7); c.fill(); } else { c.strokeStyle = `rgba(255,220,140,${1 - q.l / 0.7})`; c.lineWidth = 1.5; c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(q.x - q.vx * 2, q.y - q.vy * 2); c.stroke(); } }
+  c.fillStyle = 'rgba(232,236,239,0.7)'; c.font = '500 11px JetBrains Mono, monospace'; c.fillText(boom ? 'C1 EXPLODED — 22 V on a 16 V cap' : `C1  ${(12 + heat * 10).toFixed(1)} V / 16 V   ${(25 + heat * heat * 100).toFixed(0)} °C`, 12, H - 12);
+};
 // fusion: a D-shaped plasma with flux surfaces, ELM flashes and neutrons
 const fN = [];
 A.fusion = (c, W, H, t) => {
