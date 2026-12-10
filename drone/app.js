@@ -9,16 +9,18 @@ import { loadAll, model, initGeometry, ghostOf } from './assets.js';
 import { assemble, trayPose } from './assembly.js';
 import { Flight } from './flight.js';
 import { MISSIONS, mmss } from './missions.js';
+import { mountStand } from './stand.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const lcName = s => /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
 const fmt = (x, d = 0) => (x == null || !isFinite(x) ? '—' : x.toFixed(d));
 const TYPES = ['camera', 'fpv', 'wing', 'vtol'];
 
 // ---------------------------------------------------------------- state
 const LS = 'aps.drone.v1';
 const S = (() => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch { return {}; } })();
-S.type ||= 'fpv'; S.builds ||= {}; S.mission ||= 'free'; S.skill ??= false; S.wind ||= 'breeze'; S.xray ??= true; S.repairs ||= 0;
+S.type ||= 'fpv'; S.builds ||= {}; S.ghosts ||= {}; S.mission ||= 'free'; S.skill ??= false; S.wind ||= 'breeze'; S.xray ??= true; S.repairs ||= 0;
 function freshBuild(type) {
   const pre = P.PRESETS[type], sel = {};
   for (const [k, v] of Object.entries(pre)) if (k !== 'battery') sel[k] = v;
@@ -557,11 +559,55 @@ $('mission').addEventListener('change', e => {
   if (M.id !== 'free') showMsg(`<h2>${M.name}</h2><p>${M.brief}</p><p class="note">Budget $${M.budget}. The targets update live in the Performance panel.</p>`, [{ label: 'Start', primary: true }]);
   e.target.blur();
 });
-$('newBtn').onclick = () => showMsg(`<h2>Start over?</h2><p>Reset the ${P.TYPES[S.type].name.toLowerCase()} to the starter parts with nothing assembled.</p>`, [{ label: 'Cancel' }, { label: 'New build', primary: true, fn: () => { S.builds[S.type] = freshBuild(S.type); S.repairs = 0; save(); refresh(); } }]);
+$('newBtn').onclick = () => showMsg(`<h2>Start over?</h2><p>Reset the ${lcName(P.TYPES[S.type].name)} to the starter parts with nothing assembled.</p>`, [{ label: 'Cancel' }, { label: 'New build', primary: true, fn: () => { S.builds[S.type] = freshBuild(S.type); S.repairs = 0; save(); refresh(); } }]);
 $('autoBtn').onclick = autoAssemble;
 $('xrayBtn').onclick = () => { S.xray = !S.xray; save(); refresh(); };
 $('flyBtn').onclick = () => { if (!built()) { toast('Finish assembling it first — or use Auto-assemble.', 'warn'); return; } startFlight(); };
 $('helpBtn').onclick = () => modal($('help'), true);
+// thrust stand
+const stand = mountStand($('stand'), {
+  getDefaults: () => {
+    const c = cur(), lift = S.type === 'vtol' ? 4 : S.type === 'wing' ? 0 : (B.frame && B.frame.arms) || 4;
+    return { motor: c.sel.motor, prop: c.sel.prop, cells: B.battery && B.battery.s, hoverG: lift && R && R.mass ? R.mass * 1000 / lift : null };
+  },
+  onUse: (m, p) => {
+    modal($('stand'), false); if (!m) return;
+    const c = cur(); const same = c.sel.motor === m && c.sel.prop === p;
+    setPart('motor', m); setPart('prop', p);
+    toast(same ? 'That is already your motor and prop.' : 'Fitted the stand setup to your build.', same ? '' : 'ok');
+  },
+});
+function openStand() { if (mode !== 'build') return; stand.open(); modal($('stand'), true); }
+$('standBtn').onclick = openStand;
+// share a build by link: #b=<base64url JSON of type, parts, battery>
+const b64e = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64d = s => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
+function shareLink() {
+  const c = cur(), data = { v: 1, t: S.type, s: c.sel, b: c.bat, p: c.batPos || 0, m: S.mission !== 'free' ? S.mission : undefined };
+  return location.origin + location.pathname + '#b=' + b64e(JSON.stringify(data));
+}
+$('shareBtn').onclick = async () => {
+  const url = shareLink();
+  try { await navigator.clipboard.writeText(url); toast('Link copied. Whoever opens it gets your parts list, unassembled, to build themselves.', 'ok'); }
+  catch { showMsg(`<h2>Share this build</h2><p>Copy the link below.</p><input id="shareUrl" readonly value="${url.replace(/"/g, '&quot;')}" style="width:100%;font:12px var(--mono)">`, [{ label: 'Done', primary: true }]); setTimeout(() => $('shareUrl') && $('shareUrl').select(), 50); }
+};
+function importShared() {
+  const m = location.hash.match(/[#&]b=([\w-]+)/); if (!m) return;
+  let d; try { d = JSON.parse(b64d(m[1])); } catch { toast('That build link is damaged.', 'bad'); return; }
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!d || !TYPES.includes(d.t) || typeof d.s !== 'object') return;
+  const sel = {};
+  for (const slot of P.slotsFor(d.t)) { if (slot === 'battery') continue; const id = d.s[slot]; if (id && P.optionsFor(slot, d.t).some(p => p.id === id)) sel[slot] = id; }
+  const fresh = freshBuild(d.t), bat = { ...fresh.bat, ...(d.b && typeof d.b === 'object' ? d.b : {}) };
+  const names = P.slotsFor(d.t).filter(s => sel[s]).map(s => (P.optionsFor(s, d.t).find(p => p.id === sel[s]) || {}).name).filter(Boolean);
+  showMsg(`<h2>Load a shared ${lcName(P.TYPES[d.t].name)}?</h2><p>Someone sent you this parts list. It replaces your current ${lcName(P.TYPES[d.t].name)} build, unassembled, so you get to build it.</p><p class="note">${names.slice(0, 8).join(' · ')}</p>`,
+    [{ label: 'Keep mine' }, { label: 'Load it', primary: true, fn: () => {
+      S.type = d.t; S.builds[d.t] = { ...fresh, sel: { ...fresh.sel, ...sel }, bat, batPos: clamp(+d.p || 0, -1, 1) };
+      if (d.m && MISSIONS.some(x => x.id === d.m)) { S.mission = d.m; $('mission').value = d.m; }
+      save(); refresh(true); frameCamera(true); toast('Shared build loaded. Pick up a tool and put it together.', 'ok');
+    } }]);
+}
+addEventListener('hashchange', importShared);
 $('helpClose').onclick = () => modal($('help'), false);
 $('benchBtn').onclick = () => endFlight();
 $('camBtn').onclick = () => cycleCam();
@@ -581,6 +627,8 @@ const keys = new Set();
 addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('select,input')) return;
   if ($('help').classList.contains('show') && e.code === 'Escape') { modal($('help'), false); return; }
+  if ($('stand').classList.contains('show')) { if (e.code === 'Escape' || e.code === 'KeyG') modal($('stand'), false); return; }
+  if ($('msg').classList.contains('show') && mode === 'build') return;
   if (e.code === 'KeyH' && !e.repeat && mode === 'fly') { modal($('help'), !$('help').classList.contains('show')); return; }
   if (mode === 'build') {
     if (soldering && e.code === 'Space') { e.preventDefault(); if (!e.repeat) soldering.hold = true; return; }
@@ -589,6 +637,7 @@ addEventListener('keydown', e => {
     if (e.code === 'Enter') { useTool(); e.preventDefault(); }
     else if (e.code === 'KeyS') skipStep();
     else if (e.code === 'KeyX') { S.xray = !S.xray; save(); refresh(); }
+    else if (e.code === 'KeyG') { if ($('stand').classList.contains('show')) modal($('stand'), false); else openStand(); }
     return;
   }
   keys.add(e.code);
@@ -629,7 +678,7 @@ function buildField() {
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; sc.add(ground);
   const strip = new THREE.Mesh(new THREE.PlaneGeometry(14, 120), new THREE.MeshStandardMaterial({ color: 0x86a457, roughness: 0.9, transparent: true, opacity: 0.55 }));
   strip.rotation.x = -Math.PI / 2; strip.position.set(0, 0.01, -30); strip.receiveShadow = true; sc.add(strip);
-  const pad = model('pad'); sc.add(pad);
+  const pad = model('pad'); pad.position.y = 0.006; sc.add(pad);
   // trees (deterministic)
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const trees = [];
@@ -683,6 +732,7 @@ function startFlight() {
   $('keys').innerHTML = keysHelp();
   teleRO = new Readout($('fteleB'), [{ k: 'mode', label: 'Mode' }, { k: 'thr', label: 'Throttle' }, { bar: 'thr' }, { k: 'cur', label: 'Current' }, { k: 'pow', label: 'Power' }, { k: 'mah', label: 'Used' }, { bar: 'mah' }, { k: 'bt', label: 'Pack temp' }, { k: 'ft', label: 'Flight time' }, { k: 'dist', label: 'Distance' }, { k: 'link', label: 'Link' }, { k: 'wind', label: 'Wind' }]);
   $('motorsB').innerHTML = F.rotors.map((r, i) => `<div class="tb"><span>${r.lift ? 'M' + (S.type === 'vtol' ? i : i + 1) : 'Pusher'}</span><div class="bar" data-m="${i}"><i></i></div><b data-mt="${i}">—</b></div>`).join('') + `<div class="tb"><span>ESC max</span><div class="bar" id="escBar"><i></i></div><b id="escT">—</b></div>`;
+  setGhostMesh();
   camHint('Space to arm · W/S throttle · A/D yaw · arrows pitch/roll · C camera');
   if (S.type === 'wing') toast('Set throttle with W, then Space to arm and hand-launch.', '');
   else if (S.type === 'vtol') toast('Space to arm, W to climb, then F to transition to wing flight.', '');
@@ -762,7 +812,7 @@ function flightTick(dt) {
   const avgRpm = F.rotors.reduce((s, r) => s + r.rpm, 0) / F.rotors.length;
   setHum(F.armed, avgRpm, T.thr || T.push);
   // goals
-  if (goals && !goals.done) trackGoals(dt, T);
+  if (goals && (!goals.done || goals.M.flight.gates)) { trackGoals(dt, T); tickGhost(); }
   if (F.crashed && !F._reported) { F._reported = true; sfx('boom'); puff(F.p.clone(), 20, 0x777777); setTimeout(crashReport, 900); }
   hudFlight(T);
 }
@@ -775,8 +825,9 @@ function trackGoals(dt, T) {
   if (M.gates) {
     const G = GATES[g.gate % GATES.length], d = F.p.clone().sub(G.pos);
     if (air) g.lapT += dt;
+    recordGhost(g);
     const prev = g.prevD ?? d.dot(G.n); const now = d.dot(G.n);
-    if (Math.sign(prev) !== Math.sign(now) && Math.hypot(d.x, d.z) < 1.2 && Math.abs(d.y) < 1.0) { g.gate++; sfx('snap'); if (g.gate % GATES.length === 0) { g.laps.push(g.lapT); g.lapT = 0; sfx('ok'); } g.prevD = null; }
+    if (Math.sign(prev) !== Math.sign(now) && Math.hypot(d.x, d.z) < 1.2 && Math.abs(d.y) < 1.0) { g.gate++; sfx('snap'); if (g.gate % GATES.length === 0) { lapDone(g); g.laps.push(g.lapT); g.lapT = 0; g.rec = []; g.recT = 0; sfx('ok'); } g.prevD = null; }
     else g.prevD = now;
     $('lap').textContent = `Gate ${g.gate % GATES.length + 1}/6 · lap ${fmt(g.lapT, 1)} s${g.laps.length ? ` · best ${fmt(Math.min(...g.laps), 2)} s` : ''}`;
   } else $('lap').textContent = M.hover ? `Hover ${fmt(Math.min(g.hoverT, M.hover), 0)} / ${M.hover} s` : M.airborne ? `Airborne ${fmt(Math.min(g.airT, M.airborne), 0)} / ${M.airborne} s` : M.transition ? `Transitions: ${F.mode}` : '';
@@ -788,12 +839,57 @@ function trackGoals(dt, T) {
   if (M.gates && g.laps.length) ok = true;
   if (M.transition && g.trans === 2 && F.landed && !F.crashed) ok = true;
   if (M.failAt && (!g.failed || g.airT < M.airborne)) ok = false;
-  if (ok && !F.crashed) {
+  if (ok && !F.crashed && !g.done) {
     g.done = true; sfx('ok');
     const cks = g.M.checks(R, B), pass = cks.every(c => c.ok);
     showMsg(`<h2>${pass ? 'Mission complete' : 'Flight goal done'}</h2><p>${g.M.name}: ${pass ? 'every design target met and the flight test passed.' : 'the flight test passed, but some design targets are still red:'}</p>${cks.map(c => `<div class="mc ${c.ok ? 'ok' : 'no'}"><b>${c.ok ? '✓' : '✗'}</b>${c.text}</div>`).join('')}${g.laps.length ? `<p>Best lap ${fmt(Math.min(...g.laps), 2)} s.</p>` : ''}`, [{ label: 'Keep flying' }, { label: 'Back to bench', primary: true, fn: endFlight }]);
   }
 }
+// ---------------------------------------------------------------- ghost of your best lap (race missions)
+const GHOST_DT = 0.05;
+function recordGhost(g) {
+  if (!flyObj || g.lapT <= 0) return;
+  g.rec ||= []; g.recT ||= 0;
+  while (g.recT <= g.lapT + 1e-6) {
+    const p = flyObj.position, q = flyObj.quaternion;
+    g.rec.push(...[p.x, p.y, p.z, q.x, q.y, q.z, q.w].map(v => Math.round(v * 1000) / 1000));
+    g.recT += GHOST_DT;
+  }
+}
+function lapDone(g) {
+  const key = g.M.id, best = S.ghosts[key];
+  if (best && best.lap <= g.lapT) return;
+  if (!g.rec || g.rec.length < 7 * 20) return;
+  S.ghosts[key] = { lap: Math.round(g.lapT * 100) / 100, f: g.rec, by: `${B.motor ? B.motor.name : ''} · ${B.prop ? B.prop.name : ''} · ${B.battery ? B.battery.label || B.battery.name : ''}` };
+  save();
+  toast(best ? `New best lap: ${fmt(g.lapT, 2)} s (was ${fmt(best.lap, 2)} s). Your ghost just got faster.` : `Lap ${fmt(g.lapT, 2)} s. Your ghost will race you from now on.`, 'ok');
+  setGhostMesh();
+}
+let ghostObj = null;
+const ghostFlyMat = new THREE.MeshBasicMaterial({ color: 0x9db4ff, transparent: true, opacity: 0.38, depthWrite: false });
+function setGhostMesh() {
+  if (ghostObj && field) field.scene.remove(ghostObj);
+  ghostObj = null;
+  const M = goals && goals.M; if (!M || !M.flight.gates || !S.ghosts[M.id] || !flyObj) return;
+  ghostObj = new THREE.Group(); ghostObj.add(flyObj.userData.inner.clone(true));
+  ghostObj.traverse(o => { if (o.isMesh) { o.material = ghostFlyMat; o.castShadow = false; o.receiveShadow = false; } });
+  ghostObj.visible = false; field.scene.add(ghostObj);
+}
+const _gq = new THREE.Quaternion(), _gq2 = new THREE.Quaternion();
+function tickGhost() {
+  if (!ghostObj || !goals) return;
+  const gh = S.ghosts[goals.M.id]; if (!gh) return;
+  const n = gh.f.length / 7, x = goals.lapT / GHOST_DT, i = Math.min(n - 1, Math.floor(x)), j = Math.min(n - 1, i + 1), k = Math.min(1, x - i), f = gh.f;
+  ghostObj.visible = goals.lapT > 0 && x < n + 20;
+  ghostObj.position.set(f[i * 7] + (f[j * 7] - f[i * 7]) * k, f[i * 7 + 1] + (f[j * 7 + 1] - f[i * 7 + 1]) * k, f[i * 7 + 2] + (f[j * 7 + 2] - f[i * 7 + 2]) * k);
+  _gq.set(f[i * 7 + 3], f[i * 7 + 4], f[i * 7 + 5], f[i * 7 + 6]); _gq2.set(f[j * 7 + 3], f[j * 7 + 4], f[j * 7 + 5], f[j * 7 + 6]);
+  ghostObj.quaternion.copy(_gq.slerp(_gq2, k));
+  const gap = goals.lapT - gh.lap;
+  if (x >= n && goals.lapT > 0) $('lap').textContent += ` · ghost finished ${fmt(gh.lap, 2)} s`;
+  else $('lap').textContent += ` · ghost best ${fmt(gh.lap, 2)} s`;
+  return gap;
+}
+
 function crashReport() {
   if (!F) return;
   const c = cur(), why = F.why || 'It came down.';
@@ -923,6 +1019,7 @@ function frame(now) {
   refresh();
   loadingDone();
   camHint('Pick a tool, click the glowing part · drag to orbit · scroll to zoom');
+  importShared();
   requestAnimationFrame(frame);
-  window.__drone = { S, toolObjs, camera, THREE, step: () => currentStep(), get R() { return R; }, get B() { return B; }, get F() { return F; }, startFlight, autoAssemble, endFlight };
+  window.__drone = { S, toolObjs, camera, THREE, step: () => currentStep(), get R() { return R; }, get B() { return B; }, get F() { return F; }, get goals() { return goals; }, get ghostObj() { return ghostObj; }, shareLink, startFlight, autoAssemble, endFlight };
 })();

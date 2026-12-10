@@ -47,6 +47,24 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .iss.bad{border-color:var(--bad);color:#ffd0d4}
 .iss.warn{border-color:var(--warn);color:#ffe9b8}
 .iss.info{border-color:var(--ice)}
+#stand{width:min(980px,96vw);max-height:92vh;overflow:auto}
+#stand .st-pick{display:grid;grid-template-columns:2fr 1.2fr 1.2fr;gap:8px;margin:10px 0}
+#stand label{display:flex;flex-direction:column;gap:3px;font:500 11px var(--mono);color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
+#stand select{height:32px;font-size:13px;text-transform:none;letter-spacing:0}
+#stand .st-main{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;align-items:start}
+#stand canvas{width:100%;height:auto;background:rgba(255,255,255,.02);border:1px solid var(--line);border-radius:10px}
+#stand table{border-collapse:collapse;width:100%;font:500 12.5px var(--mono)}
+#stand th{color:var(--dim);font-weight:500;text-align:right;padding:4px 5px;border-bottom:1px solid var(--line2)}
+#stand td{text-align:right;padding:5px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+#stand th:first-child,#stand td:first-child{text-align:left}
+#stand td.bad{color:var(--bad)}#stand td.warn{color:var(--warn)}
+#stand .okc{color:#bff5d8}
+#stPins{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#stPins .pin{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 4px 3px 8px;border:1px solid;border-radius:7px;color:var(--mute)}
+#stPins .pin.live{padding-right:8px}
+#stPins .pin i{width:9px;height:9px;border-radius:50%}
+#stPins .pin button{height:20px;width:20px;padding:0;font-size:13px;line-height:1}
+@media(max-width:760px){#stand .st-pick,#stand .st-main{grid-template-columns:1fr}}
 .iss i{display:block;font-style:normal;color:var(--mute);margin-top:2px;font-size:11.5px}
 .mc{font-size:12.5px;display:flex;gap:7px;align-items:baseline;margin:3px 0;color:var(--mute)}
 .mc b{font:600 12px var(--mono);width:14px;flex:none}
@@ -107,6 +125,8 @@ body:not(.fly) .fonly,body:not(.fly) .touch{display:none!important}
     <button id="newBtn" class="bonly" title="Start this drone type from scratch">New build</button>
     <button id="autoBtn" class="bonly" title="Finish every remaining step with the right tool">Auto-assemble</button>
     <button id="xrayBtn" class="bonly" title="See through foam airframes (X)">X-ray</button>
+    <button id="standBtn" class="bonly" title="Compare motor + prop pairs on a thrust stand (G)">Thrust stand</button>
+    <button id="shareBtn" class="bonly" title="Copy a link to this build">Share</button>
     <button id="benchBtn" class="fonly" title="Back to the bench (B)">← Bench</button>
     <button id="camBtn" class="fonly" title="Cycle cameras (C)">Camera: Chase</button>
     <button id="failBtn" class="fonly" title="Kill one motor to test redundancy">Fail a motor</button>
@@ -138,6 +158,7 @@ body:not(.fly) .fonly,body:not(.fly) .touch{display:none!important}
   <div id="fpvfx"></div>
   <div id="osd"><div class="tl" id="osdTl"></div><div class="tr" id="osdTr"></div><div class="c">+</div><div class="bl" id="osdBl"></div><div class="br" id="osdBr"></div></div>
   <div id="msg" class="modal" role="dialog" aria-live="polite"></div>
+  <div id="stand" class="modal" role="dialog" aria-label="Thrust stand"></div>
   <div id="help" class="modal" role="dialog" aria-label="Help">
     <h2>Drone Workshop</h2>
     <p>Pick parts on the left, then build the drone on the bench: choose the right tool for each step (click it or press its key) and click the glowing part. The panel on the right is live physics — every number comes from the motors, props and battery you chose, so adding the biggest battery or fastest motor has a cost.</p>
@@ -147,6 +168,8 @@ body:not(.fly) .fonly,body:not(.fly) .touch{display:none!important}
         <tr><td>Click / Enter</td><td>Use the tool on the glowing part</td></tr>
         <tr><td>S</td><td>Skip an optional step (threadlocker, smoke stopper) — at your own risk</td></tr>
         <tr><td>X</td><td>X-ray: see inside foam airframes</td></tr>
+        <tr><td>G</td><td>Thrust stand: sweep a motor + prop pair and compare up to three setups</td></tr>
+        <tr><td>Share</td><td>Copy a link to your parts list; whoever opens it builds it themselves</td></tr>
         <tr><td>Drag · wheel</td><td>Orbit · zoom</td></tr></table></div>
       <div><h3>In the field</h3><table>
         <tr><td>Space</td><td>Arm / disarm (planes: arm and hand-launch)</td></tr>
@@ -155,7 +178,8 @@ body:not(.fly) .fonly,body:not(.fly) .touch{display:none!important}
         <tr><td>↑ ↓ ← →</td><td>Pitch and roll</td></tr>
         <tr><td>F</td><td>VTOL: transition to / from wing flight</td></tr>
         <tr><td>M · C · R · B</td><td>Angle/acro (FPV) · camera · reset · back to bench</td></tr>
-        <tr><td>Gamepad</td><td>A USB radio or gamepad works: left stick throttle/yaw, right stick pitch/roll</td></tr></table></div>
+        <tr><td>Gamepad</td><td>A USB radio or gamepad works: left stick throttle/yaw, right stick pitch/roll</td></tr>
+        <tr><td>Ghost</td><td>Gate race: your best lap is saved and a blue ghost flies it next to you</td></tr></table></div>
     </div>
     <p><b>The physics.</b> Each motor is a DC machine (Kv, winding resistance, no-load current) driving a prop with thrust T = Ct·ρ·n²·D⁴ and power P = Cp·ρ·n³·D⁵; they settle where motor torque equals prop torque. The battery's voltage follows its discharge curve and sags with current through its internal resistance. Motors, ESCs and the pack heat with I²R. Planes get a lift curve with stall, induced drag from the aspect ratio, and a pitching moment from the static margin between the CG and the neutral point.</p>
     <p class="note">Models are made in Blender and triangulated. Part numbers are typical for each class of hobby part, not any one brand.</p>
