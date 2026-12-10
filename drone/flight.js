@@ -132,6 +132,17 @@ export class Flight {
   // sticks: { thr, yaw, pitch, roll } in -1..1 (thr 0..1 for manual multirotor throttle)
   step(dt, sticks) {
     this.t += dt;
+    // a prop of the wrong hand pushes air up instead of down: fine at idle, over on its back the moment it spools up
+    const rev = this.opts.propRev || [];
+    if (rev.length && this.armed && !this.crashed) {
+      const thr = this.plane && !this.vtol ? this.pusherThr : Math.max(sticks.thr01 || 0, sticks.thr || 0, this.altHold ? 0.5 : 0);
+      this.revT = (this.revT || 0) + (thr > 0.12 ? dt : 0);
+      if (this.revT > 0.45) {
+        const k = rev[0], [step, slot] = k.split(':');
+        this.crash(step === 'pprop' ? 'The pusher prop is on backwards: it pulled the plane backwards out of your hand.' : `Prop ${+slot + 1} is the wrong hand (CW vs CCW) for its motor: it blew air up, that corner dropped and it flipped on take-off.`, 'prop');
+        return;
+      }
+    }
     const q = this.q, qi = q.clone().invert();
     // wind with Ornstein–Uhlenbeck gusts
     const gs = this.opts.gust || 0;

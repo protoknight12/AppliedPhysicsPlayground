@@ -200,3 +200,23 @@ def rod(p0, p1, r, m, n=12, name='rod'):
     M = Matrix.Translation((p0 + p1) / 2) @ q.to_matrix().to_4x4()
     bmesh.ops.transform(bm, matrix=M, verts=bm.verts)
     return link(bm, name, m)
+
+def export_groups(name, groups, angle=35, center=True):
+    """Merge each list in `groups` (ordered dict name -> [objects]) into one object named after its key,
+    put its origin at its bounding-box centre (so it drags and pivots naturally), and export them all as
+    separate nodes of one GLB. Returns {group: centre in three.js coords}."""
+    out, cen = [], {}
+    for g, obs in groups.items():
+        obs = [o for o in obs if o]
+        if not obs: continue
+        ob = merge(obs, g)
+        with bpy.context.temp_override(active_object=ob, selected_editable_objects=[ob], object=ob):
+            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        if center:
+            vs = [v.co for v in ob.data.vertices]
+            c = Vector(((min(v.x for v in vs) + max(v.x for v in vs)) / 2, (min(v.y for v in vs) + max(v.y for v in vs)) / 2, (min(v.z for v in vs) + max(v.z for v in vs)) / 2))
+            ob.data.transform(Matrix.Translation(-c)); ob.location = c
+            cen[g] = [round(c.x, 5), round(c.z, 5), round(-c.y, 5)]
+        out.append(ob)
+    export(name, out, angle)
+    return cen

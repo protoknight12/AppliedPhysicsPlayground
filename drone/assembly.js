@@ -17,11 +17,12 @@ const qAlign = (from, to) => new THREE.Quaternion().setFromUnitVectors(from.clon
 function wire(points, color = 0x151515, r = 0.0009) {
   const c = new THREE.CatmullRomCurve3(points.map(p => p.clone()));
   const m = new THREE.Mesh(new THREE.TubeGeometry(c, 16, r, 6, false), new THREE.MeshStandardMaterial({ color, roughness: 0.55 }));
-  m.castShadow = true; return m;
+  m.castShadow = true; m.userData.kind = 'wire'; m.userData.pts = points.map(p => p.clone()); return m;
 }
 
 // Returns { pieces: [{ step, obj, pos, quat, scale, tray? }], props: [prop objects with spin], info }
-export function assemble(type, b, batPos = 0, solder = {}) {
+export function assemble(type, b, batPos = 0, solder = {}, opts = {}) {
+  const rev = new Set(opts.propRev || []);
   const P = [], f = b.frame; if (!f) return { pieces: P, props: [], motors: [] };
   const A = ANCHORS[f.id] || {};
   const plane = type === 'wing' || type === 'vtol', multi = !plane;
@@ -43,8 +44,9 @@ export function assemble(type, b, batPos = 0, solder = {}) {
     const name = pr.b === 3 ? 'prop3' : 'prop2', s = pr.d / (pr.b === 3 ? 5.1 : 10);
     const po = model(name, { prop: PROP_COL[pr.id] || '#7cc8ff' });
     const q = qAlign(UP, dir);
-    const sc = new THREE.Vector3(s * spin, s, s);
-    const p = add(step, po, pos, q, sc); p.spin = spin; p.dir = dir.clone(); props.push(p);
+    const slot = props.filter(x => x.step === step).length, flip = rev.has(`${step}:${slot}`) ? -1 : 1;
+    const sc = new THREE.Vector3(s * spin * flip, s, s);
+    const p = add(step, po, pos, q, sc); p.spin = spin; p.slot = slot; p.rev = flip < 0; p.dir = dir.clone(); props.push(p);
     return p;
   };
   if (multi) {
@@ -73,12 +75,13 @@ export function assemble(type, b, batPos = 0, solder = {}) {
       const w = wire([from, mid, to], 0x151515, 0.0008 * Math.max(1, f.arm / 0.12));
       add('solder_m', w, new THREE.Vector3());
       const blob = new THREE.Mesh(new THREE.SphereGeometry(0.0022, 10, 8), new THREE.MeshStandardMaterial({ color: q === 'cold' ? 0x6f6a60 : 0xd6d9dc, metalness: q === 'cold' ? 0.2 : 1, roughness: q === 'cold' ? 0.9 : 0.2 }));
-      add('solder_m', blob, to.clone());
+      blob.userData.kind = 'blob'; add('solder_m', blob, to.clone());
     });
     if (b.esc) {
       const rear = new THREE.Vector3(stack.x, stack.y + 0.006, stack.z + (f.arm > 0.2 ? 0.06 : 0.045));
       const x = model('xt60'); add('solder_b', x, rear.clone().add(new THREE.Vector3(0, 0.004, 0.02)), new THREE.Quaternion().setFromAxisAngle(UP, Math.PI));
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.018, 16), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.4 }));
+      cap.userData.kind = 'cap';
       add('solder_b', cap, rear.clone().add(new THREE.Vector3(0.012, 0.004, 0)), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
     }
     if (b.fc && !b.fc.none) {
@@ -101,11 +104,11 @@ export function assemble(type, b, batPos = 0, solder = {}) {
       const range = f.arm * 0.45;
       if (type === 'fpv') {
         const t = V(A.top); const pos = new THREE.Vector3(t.x, t.y + d.H / 2 + 0.001, -batPos * range);
-        add('battery', bm, pos, new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2));
+        add('battery', bm, pos, new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2)).rail = { a: pos.clone().setZ(-range), b: pos.clone().setZ(range) };
         const st = model('strap', { strap: '#c93030' }); add('battery', st, pos.clone().add(new THREE.Vector3(0, -0.002, 0)), null, new THREE.Vector3(d.W / 0.058, d.H / 0.042 * 1.08, 0.7));
       } else {
         const t = V(A.batt || [0, -0.01, 0]); const pos = new THREE.Vector3(t.x, t.y - d.H / 2 - 0.002, -batPos * range);
-        add('battery', bm, pos, new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2));
+        add('battery', bm, pos, new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2)).rail = { a: pos.clone().setZ(-range), b: pos.clone().setZ(range) };
         const st = model('strap', { strap: '#c93030' }); add('battery', st, pos.clone(), null, new THREE.Vector3(d.W / 0.058, d.H / 0.042 * 1.08, 0.7));
       }
     }
@@ -144,7 +147,8 @@ export function assemble(type, b, batPos = 0, solder = {}) {
     if (b.battery) {
       const bm = batteryMesh(b.battery); const d = bm.userData.dims;
       const pos = V(A.batt.a).lerp(V(A.batt.b), (1 - batPos) / 2);
-      add('battery', bm, pos, new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2));
+      const dy = pos.y - V(A.batt.a).lerp(V(A.batt.b), (1 - batPos) / 2).y;
+      add('battery', bm, pos, new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2)).rail = { a: V(A.batt.a).setY(V(A.batt.a).y + dy), b: V(A.batt.b).setY(V(A.batt.b).y + dy) };
     }
   }
   // ground offset: lowest point of the frame at y = 0

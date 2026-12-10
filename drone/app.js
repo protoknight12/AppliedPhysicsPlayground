@@ -5,11 +5,12 @@ import { CamRig } from '../shared/three/camrig.js';
 import { installTouch } from '../shared/touch.js';
 import * as P from './parts.js';
 import { analyze, RHO, G } from './physics.js';
-import { loadAll, model, initGeometry, ghostOf } from './assets.js';
+import { loadAll, model, initGeometry, ghostOf, ANCHORS } from './assets.js';
 import { assemble, trayPose } from './assembly.js';
 import { Flight } from './flight.js';
 import { MISSIONS, mmss } from './missions.js';
 import { mountStand } from './stand.js';
+import { Workbench, planStep, layout, fastenerMesh } from './workbench.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -132,11 +133,24 @@ function buildBench() {
     toolObjs[t.id] = { obj: o, home, anim: null };
     benchScene.add(o);
   }
+  WB.initTools(toolObjs);
 }
+const camFocus = new THREE.Vector3(); let camFocusOn = false;
+const WB = new Workbench({
+  scene: benchScene, sfx, toast, puff,
+  getTool: () => S.tool, toolName: id => P.TOOL[id].name.toLowerCase(), toolKey: id => P.TOOL[id].key,
+  wrong: (have, need) => wrongTool(have, need),
+  done: q => { const st = currentStep(); if (st) complete(st, q); },
+  skill: () => S.skill, meter: (show, v, sk) => solderMeter(show, v, sk),
+  propRev: (key, rev) => { const c = cur(); const set = new Set(c.propRev || []); rev ? set.add(key) : set.delete(key); c.propRev = [...set]; save(); if (rev) toast('That prop is the wrong hand for this motor (check the CW / CCW tags). It fits the shaft, but it will push air the wrong way.', 'warn'); },
+  setBatPos: v => { const c = cur(); c.batPos = Math.round(clamp(v, -1, 1) * 100) / 100; save(); resolve(); renderPerf(); toast(`Battery ${c.batPos > 0.15 ? 'forward' : c.batPos < -0.15 ? 'back' : 'centred'} — CG ${R.cgOff != null ? (R.cgOff * 1000).toFixed(0) + ' mm off centre' : R.cgPct != null ? (R.cgPct * 100).toFixed(0) + ' % MAC' : 'updated'}.`, ''); },
+  focus: p => { if (p) { camFocus.copy(p); camFocusOn = true; } },
+  changed: () => renderStep(),
+});
 
 // ---------------------------------------------------------------- assembly in 3D
 const root = new THREE.Object3D(); benchScene.add(root);       // assembled pose frame on the mat
-let pieces = [], ghosts = [], anims = [], ASM = null;
+let pieces = [], fixings = [], ASM = null;
 const disposeObj = o => { o.parent && o.parent.remove(o); };
 function placeRoot() {
   const plane = S.type === 'wing' || S.type === 'vtol';
@@ -149,60 +163,70 @@ function worldPose(p) {
   const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), sc = new THREE.Vector3(); m.decompose(pos, quat, sc);
   return { pos, quat, scale: sc };
 }
-function rebuild3D(animateStep = null) {
-  pieces.forEach(p => disposeObj(p.obj)); ghosts.forEach(disposeObj); pieces = []; ghosts = [];
-  ASM = assemble(S.type, B, cur().batPos, cur().solder);
-  placeRoot();
-  trayPose(ASM.pieces, STEPS.map(s => s.id).concat(['frame']));
+function rebuild3D() {
+  WB.end();
+  pieces.forEach(p => disposeObj(p.obj)); fixings.forEach(disposeObj); pieces = []; fixings = [];
   const st = currentStep();
+  ASM = assemble(S.type, B, cur().batPos, cur().solder, { propRev: (cur().propRev || []).filter(k => !st || !k.startsWith(st.id + ':')) });
+  placeRoot();
   const xr = S.xray && (S.type === 'wing' || S.type === 'vtol');
+  const byStep = new Map();
   for (const p of ASM.pieces) {
-    const step = STEPS.find(s => s.id === p.step), done = step ? isDone(step) : true;
-    const W = worldPose(p);
-    p.world = W;
+    const step = STEPS.find(s => s.id === p.step), done = step ? isDone(step) || isSkipped(step) : true;
+    p.world = worldPose(p);
     if (p.obj.userData.frame && xr) p.obj.traverse(o => { if (o.isMesh && o.material.name && o.material.name.startsWith('foam')) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.35; o.material.depthWrite = false; o.castShadow = false; } });
-    const show = done || (p.tray && step);
-    if (!show) { if (st && p.step === st.id) addGhost(p, W); continue; }
-    if (done) setPose(p.obj, W);
-    else setPose(p.obj, p.tray);
-    Object.defineProperty(p.obj.userData, 'piece', { value: p, enumerable: false, configurable: true, writable: true }); benchScene.add(p.obj); pieces.push(p);
-    if (st && p.step === st.id) addGhost(p, W);
-    if (animateStep && p.step === animateStep && p.tray) { setPose(p.obj, p.tray); anims.push({ obj: p.obj, from: p.tray, to: W, t: -Math.random() * 0.15, d: 0.75 }); }
+    if (!byStep.has(p.step)) byStep.set(p.step, []); byStep.get(p.step).push(p);
+    if (!done && !(st && p.step === st.id)) continue;            // later steps stay in the box
+    setPose(p.obj, p.world);
+    Object.defineProperty(p.obj.userData, 'piece', { value: p, enumerable: false, configurable: true, writable: true });
+    benchScene.add(p.obj); pieces.push(p);
+  }
+  const pctx = stp => ({ type: S.type, B, anchors: ASM.anchors || {}, root, fScale: (ASM.anchors && ASM.anchors.scale) || 1, xt60: xt60World() });
+  // screws, solder joints, ties and glue of finished steps stay on the drone
+  for (const s2 of STEPS) {
+    if (!isDone(s2)) continue;
+    const ps = byStep.get(s2.id) || [];
+    const plan = planStep(s2, ps, pctx(s2));
+    ps.forEach(p => { p.obj.visible = true; });
+    const q = cur().solder[s2.id] || 'good';
+    for (const a of plan.acts) if (a.k === 'fasten' && a.fx !== 'plug') { const m = fastenerMesh(a.fx, q, a.scale || 1); m.position.copy(a.pos); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), a.dir); benchScene.add(m); fixings.push(m); }
+  }
+  // the current step becomes hands-on work
+  if (st && B.frame) {
+    const ps = byStep.get(st.id) || [];
+    const plan = planStep(st, ps, pctx(st));
+    const fr = new THREE.Box3(); (byStep.get('frame') || []).forEach(p => fr.expandByObject(p.obj));
+    if (st.id === 'frame') plan.items.forEach(it => fr.expandByPoint(it.target.pos));
+    const centre = fr.isEmpty() ? root.position.clone() : fr.getCenter(new THREE.Vector3()).setY(root.position.y);
+    const radius = fr.isEmpty() ? 0.15 : Math.hypot(fr.max.x - fr.min.x, fr.max.z - fr.min.z) / 2;
+    for (const it of plan.items) if (it.kind && it.kind.startsWith('prop')) it.target.need = it.piece ? it.piece.spin : null, it.target.slot = it.piece ? it.piece.slot : 0;
+    layout(plan.items, centre, Math.max(0.06, radius), fr.isEmpty() ? 0.06 : Math.max(0.04, centre.z - fr.min.z));
+    WB.begin(st, plan);
+    if (plan.split) pieces = pieces.filter(p => p !== plan.split);
+    propLabels(st, plan);
+  } else camFocusOn = false;
+  renderStep();
+}
+function xt60World() { const x = ASM && ASM.pieces.find(p => p.obj.userData.kind === 'xt60'); return x ? x.world.pos.clone().add(new THREE.Vector3(0, 0.006, 0)) : null; }
+// CW / CCW tags on loose props and over each motor, so the spin direction is something you can check
+const tagTex = new Map();
+function tagSprite(text, col) {
+  const k = text + col; if (!tagTex.has(k)) { const c = document.createElement('canvas'); c.width = 128; c.height = 56; const g = c.getContext('2d'); g.fillStyle = 'rgba(11,13,16,.78)'; g.beginPath(); g.roundRect(2, 2, 124, 52, 12); g.fill(); g.strokeStyle = col; g.lineWidth = 4; g.stroke(); g.fillStyle = col; g.font = '600 30px JetBrains Mono, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 30); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; tagTex.set(k, t); }
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tagTex.get(k), depthTest: false, transparent: true })); sp.scale.set(0.032, 0.014, 1); sp.renderOrder = 8; return sp;
+}
+const handName = h => h > 0 ? 'CCW' : 'CW';
+function propLabels(st, plan) {
+  if (st.id !== 'props' && st.id !== 'pprop') return;
+  for (const it of plan.items) {
+    if (!it.kind || !it.kind.startsWith('prop')) continue;
+    const h = Math.sign(it.obj.scale.x), tag = tagSprite(handName(h), h > 0 ? '#ffc857' : '#7cc8ff');
+    tag.position.set(0, 0.02 / Math.max(0.2, Math.abs(it.obj.scale.y)), 0); tag.scale.multiplyScalar(1 / Math.max(0.2, Math.abs(it.obj.scale.y))); it.obj.add(tag);
+    const need = it.target.need, m = tagSprite('▲ ' + handName(need), need > 0 ? '#ffc857' : '#7cc8ff');
+    m.position.copy(it.target.pos).add(new THREE.Vector3(0, 0.035, 0)); benchScene.add(m); fixings.push(m);
   }
 }
-function addGhost(p, W) { const g = ghostOf(p.obj); setPose(g, W); g.userData.ghost = true; benchScene.add(g); ghosts.push(g); }
 function setPose(o, w) { o.position.copy(w.pos); o.quaternion.copy(w.quat); o.scale.copy(w.scale); }
-function tickAnims(dt) {
-  for (const a of anims) {
-    a.t += dt; const k = clamp(a.t / a.d, 0, 1), e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;
-    a.obj.position.lerpVectors(a.from.pos, a.to.pos, e); a.obj.position.y += Math.sin(Math.PI * e) * 0.12;
-    a.obj.quaternion.slerpQuaternions(a.from.quat, a.to.quat, e); a.obj.scale.lerpVectors(a.from.scale, a.to.scale, e);
-  }
-  anims = anims.filter(a => a.t < a.d);
-  const t = performance.now() / 1000;
-  ghosts.forEach(g => g.traverse(o => { if (o.isMesh) o.material.opacity = 0.3 + 0.14 * Math.sin(t * 4); }));
-  // tools: selected one floats beside the current target
-  for (const [id, T] of Object.entries(toolObjs)) {
-    let goal = T.home;
-    if (T.anim) { T.anim.t += dt; const k = T.anim.t / T.anim.d; if (k >= 1) T.anim = null; else { goal = T.anim.at; T.obj.rotateOnAxis(new THREE.Vector3(0, 0, 1), dt * 18 * (T.anim.spin || 0)); } }
-    else if (S.tool === id && mode === 'build') goal = toolHover();
-    if (!goal) continue;
-    T.obj.position.lerp(goal.position, 1 - Math.exp(-dt * 10));
-    if (!T.anim) T.obj.quaternion.slerp(goal.quaternion, 1 - Math.exp(-dt * 8));
-  }
-}
-const _ho = new THREE.Object3D();
-function toolHover() {
-  const st = currentStep(); const tgt = targetPoint(st);
-  _ho.position.copy(tgt).add(new THREE.Vector3(0.04, 0.14, 0.12));
-  _ho.quaternion.setFromEuler(new THREE.Euler(-0.9, 0.4, 0));
-  return _ho;
-}
-function targetPoint(st) {
-  const ps = st ? ASM.pieces.filter(p => p.step === st.id && p.world) : [];
-  if (!ps.length) return root.position.clone().add(new THREE.Vector3(0, 0.05, 0));
-  const c = new THREE.Vector3(); ps.forEach(p => c.add(p.world.pos)); return c.divideScalar(ps.length);
-}
+function tickAnims(dt) { WB.tick(dt, camera); }
 
 // ---------------------------------------------------------------- parts panel
 function partSpec(slot, p) {
@@ -391,9 +415,12 @@ function renderStep() {
   else if (!st) html = `<span class="k">Build complete · ${n} steps${cur().mistakes ? ` · ${cur().mistakes} wrong tools` : ''}</span><span class="t">Ready for a test flight</span><span class="h">${R.ok ? 'Every check passes on paper. Now see if it flies.' : 'Some checks fail — it may not survive. You can still try.'}</span><div class="acts"><button id="goFly" class="on">Test flight ▸</button></div>`;
   else {
     const part = B[st.slot] || (st.slot === 'battery' ? B.battery : null);
-    const t = P.TOOL[st.tool];
-    const hint = hintShown[st.id] ? `<span class="h hint">Use the ${t.name.toLowerCase()} — ${st.hint}</span>` : `<span class="h">${part ? '' : `Pick the ${P.SLOT_NAMES[st.slot].toLowerCase()} first. `}Choose the right tool, then click the glowing part or press Enter.${st.opt ? ' Optional.' : ''}</span>`;
-    html = `<span class="k">Step ${i + 1} of ${n}${st.opt ? ' · optional' : ''}</span><span class="t">${st.text}</span>${hint}<div class="acts">${st.opt ? '<button id="skipBtn" title="Skip (S)">Skip</button>' : ''}<button id="hintBtn">Hint</button><button id="useBtn" class="on">Use tool ⏎</button></div>`;
+    const lab = WB.s && WB.s.st === st ? WB.label() : null;
+    const need = lab && lab.tool ? P.TOOL[lab.tool] : null;
+    const how = !lab ? '' : lab.k === 'place' ? 'Drag it from the mat onto the glowing ghost — it snaps when it lines up.' : lab.k === 'rail' ? 'Drag the battery onto the dashed rail; slide it fore and aft to set the balance.' : lab.k === 'wire' ? 'Drag the yellow wire end onto the glowing pad.' : 'Pick up the right tool, then press and hold on the glowing ring. Keep holding to work through all of them.';
+    const sub = lab ? `<b>${lab.text}</b> · ${lab.d}/${lab.n}. ` : '';
+    const hint = hintShown[st.id] ? `<span class="h hint">${sub}${need ? `Use the ${need.name.toLowerCase()} — ` : ''}${st.hint}</span>` : `<span class="h">${part ? '' : `Pick the ${P.SLOT_NAMES[st.slot].toLowerCase()} first. `}${sub}${how}${st.opt ? ' Optional.' : ''}</span>`;
+    html = `<span class="k">Step ${i + 1} of ${n}${st.opt ? ' · optional' : ''}</span><span class="t">${st.text}</span>${hint}<div class="acts">${st.opt ? '<button id="skipBtn" title="Skip (S)">Skip</button>' : ''}<button id="hintBtn">Hint</button><button id="useBtn" class="on" title="Do the next action for me (Enter)">Do it ⏎</button></div>`;
   }
   $('step').innerHTML = html + `<div class="dots">${dots}</div>`;
   $('goFly') && ($('goFly').onclick = startFlight);
@@ -427,27 +454,26 @@ function fitBlock(st) {
   if (st.id === 'props' && B.prop && B.prop.d > B.frame.maxProp) return null;   // it fits on the shaft; the strike happens at spin-up
   return null;
 }
+// Enter / the step card's button: do the next physical action for me (still needs the right tool in hand)
 function useTool() {
-  if (mode !== 'build' || soldering) return;
+  if (mode !== 'build') return;
   const st = currentStep(); if (!st) return;
   const part = st.slot === 'battery' ? B.battery : B[st.slot];
   if (!part && !['smoke', 'tl'].includes(st.id)) { toast(`Pick the ${P.SLOT_NAMES[st.slot].toLowerCase()} first.`, 'warn'); openSlot = st.slot; renderSlots(); return; }
-  if (!S.tool) { toast('Pick a tool first — click it on the pegboard or the tool bar (keys 1–0, T, K, H).', 'warn'); return; }
-  if (S.tool !== st.tool) {
-    cur().mistakes++; save(); sfx('bad');
-    toast(wrongToolMsg(S.tool, st.tool), 'bad');
-    if ((hintShown[st.id] = (hintShown[st.id] || 0) + 0) || cur().mistakes % 2 === 0) hintShown[st.id] = true;
-    renderStep(); return;
-  }
   const block = fitBlock(st); if (block) { sfx('bad'); toast(block, 'bad'); return; }
-  if (st.skill && S.skill) { startSolder(st); return; }
-  complete(st, 'good');
+  WB.auto();
+}
+function wrongTool(have, need) {
+  const st = currentStep();
+  cur().mistakes++; save(); sfx('bad');
+  toast(wrongToolMsg(have, need), 'bad');
+  if (st && cur().mistakes % 2 === 0) hintShown[st.id] = true;
+  renderStep();
 }
 function complete(st, quality) {
   const c = cur();
   if (st.id === 'smoke') {
     const bridged = Object.entries(c.solder).filter(([, q]) => q === 'bridge').map(([k]) => k);
-    toolAnim('smoke', st);
     if (bridged.length) {
       sfx('bad');
       bridged.forEach(k => { delete c.done[k]; delete c.solder[k]; });
@@ -459,20 +485,11 @@ function complete(st, quality) {
   if (st.skill) c.solder[st.id] = quality;
   if (st.id === 'tl') c.threadlock = true;
   c.done[st.id] = sig(st.id); save();
-  sfx(st.tool === 'iron' ? 'solder' : st.tool === 'zipties' ? 'zip' : st.tool.startsWith('hex') || st.tool === 'phillips' || st.tool === 'propwrench' ? 'screw' : 'snap');
-  toolAnim(st.tool, st);
-  if (quality === 'cold') toast('Dull, grainy joint — that\'s a cold joint. It may work… until it vibrates.', 'warn');
-  if (quality === 'bridge') toast('Solder flowed across to the next pad. Hope you check with the smoke stopper.', 'warn');
-  refresh(false, false, st.id);
+  sfx('ok');
+  const nxt = currentStep();
+  if (!built() && nxt) toast(`Done: ${st.text.toLowerCase()}. Next: ${nxt.text.toLowerCase()}.`, quality === 'good' ? 'ok' : 'warn');
+  refresh();
   if (built()) { S.tool = null; renderTools(); sfx('ok'); toast('Build complete! Take it to the field.', 'ok'); }
-}
-function toolAnim(id, st) {
-  const T = toolObjs[id]; if (!T) return;
-  const at = new THREE.Object3D(); at.position.copy(targetPoint(st)).add(new THREE.Vector3(0, 0.05, 0.02));
-  at.quaternion.setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
-  T.obj.quaternion.copy(at.quaternion);
-  T.anim = { t: 0, d: 0.9, at, spin: id.startsWith('hex') || id === 'phillips' || id === 'propwrench' ? 1 : 0 };
-  if (id === 'iron') puff(at.position);
 }
 function skipStep() {
   const st = currentStep(); if (!st || !st.opt) return;
@@ -488,7 +505,7 @@ function autoAssemble() {
     c.done[st.id] = sig(st.id); if (st.skill) c.solder[st.id] = 'good'; if (st.id === 'tl') c.threadlock = true; n++;
   }
   if (built()) { S.tool = null; renderTools(); }
-  save(); refresh(); if (n) { sfx('ok'); toast(`Assembled ${n} step${n > 1 ? 's' : ''} with the right tools.`, 'ok'); }
+  WB.end(); save(); refresh(); if (n) { sfx('ok'); toast(`Assembled ${n} step${n > 1 ? 's' : ''} with the right tools.`, 'ok'); }
 }
 // smoke puff particles
 const puffs = [];
@@ -501,38 +518,33 @@ function tickPuffs(dt) {
   for (let i = puffs.length - 1; i >= 0; i--) if (puffs[i].userData.t > puffs[i].userData.d) { puffs[i].parent && puffs[i].parent.remove(puffs[i]); puffs.splice(i, 1); }
 }
 
-// solder skill check
-let soldering = null;
-function startSolder(st) { soldering = { st, heat: 0, hold: false }; $('solder').classList.add('show'); $('solderTxt').textContent = ''; }
-function tickSolder(dt) {
-  if (!soldering) return;
-  if (soldering.hold) soldering.heat += dt / 1.7;
-  $('solder').querySelector('.meter i').style.left = clamp(soldering.heat * 100, 0, 100) + '%';
-  if (soldering.heat >= 1) endSolder();
+// solder heat meter (skill mode): release while the joint is in the green
+function solderMeter(show, v = 0, skill = false) {
+  const el = $('solder');
+  el.classList.toggle('show', !!(show && skill));
+  if (show && skill) el.querySelector('.meter i').style.left = clamp(v * 100, 0, 100) + '%';
 }
-function endSolder() {
-  if (!soldering || soldering.heat === 0) return;
-  const h = soldering.heat, q = h < 0.45 ? 'cold' : h <= 0.7 ? 'good' : 'bridge';
-  const st = soldering.st; soldering = null; $('solder').classList.remove('show');
-  complete(st, q);
-}
-const sh = $('solderHold');
-sh.addEventListener('pointerdown', () => soldering && (soldering.hold = true));
-addEventListener('pointerup', () => { if (soldering && soldering.hold) { soldering.hold = false; endSolder(); } });
+
 
 // ---------------------------------------------------------------- picking in 3D
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 let downAt = null;
-canvas.addEventListener('pointerdown', e => downAt = { x: e.clientX, y: e.clientY });
-canvas.addEventListener('pointerup', e => {
-  if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6 || mode !== 'build') return;
+// The bench gets first look at every press: grabbing a part, a wire end or a screw must not orbit the camera.
+addEventListener('pointerdown', e => {
+  if (mode !== 'build' || e.target !== canvas || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  downAt = { x: e.clientX, y: e.clientY };
+  if (WB.pointerDown(e, camera)) { e.stopPropagation(); e.preventDefault(); downAt = null; canvas.classList.add('grabbing'); }
+}, true);
+addEventListener('pointermove', e => { if (mode === 'build') WB.pointerMove(e, camera); });
+addEventListener('pointerup', e => {
+  if (mode !== 'build') return;
+  WB.pointerUp(e); canvas.classList.remove('grabbing');
+  if (!downAt || e.target !== canvas || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6) { downAt = null; return; }
+  downAt = null;
   ndc.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1); ray.setFromCamera(ndc, camera);
-  const objs = [...ghosts, ...Object.values(toolObjs).map(t => t.obj), ...pieces.map(p => p.obj)];
-  const hit = ray.intersectObjects(objs, true)[0]; if (!hit) return;
-  let o = hit.object; while (o && !o.userData.tool && !o.userData.ghost && !o.userData.piece) o = o.parent;
-  if (!o) return;
-  if (o.userData.tool) pickTool(o.userData.tool);
-  else if (o.userData.ghost || (o.userData.piece && currentStep() && o.userData.piece.step === currentStep().id)) useTool();
+  const hit = ray.intersectObjects(Object.values(toolObjs).map(t => t.obj), true)[0]; if (!hit) return;
+  let o = hit.object; while (o && !o.userData.tool) o = o.parent;
+  if (o) pickTool(o.userData.tool);
 });
 
 // ---------------------------------------------------------------- refresh
@@ -631,7 +643,6 @@ addEventListener('keydown', e => {
   if ($('msg').classList.contains('show') && mode === 'build') return;
   if (e.code === 'KeyH' && !e.repeat && mode === 'fly') { modal($('help'), !$('help').classList.contains('show')); return; }
   if (mode === 'build') {
-    if (soldering && e.code === 'Space') { e.preventDefault(); if (!e.repeat) soldering.hold = true; return; }
     const t = P.TOOLS.find(x => x.key.toUpperCase() === e.key.toUpperCase());
     if (t && !e.repeat) { pickTool(t.id); return; }
     if (e.code === 'Enter') { useTool(); e.preventDefault(); }
@@ -650,7 +661,7 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyB' || e.code === 'Escape') endFlight();
   if (e.code.startsWith('Arrow')) e.preventDefault();
 });
-addEventListener('keyup', e => { keys.delete(e.code); if (soldering && e.code === 'Space') { soldering.hold = false; endSolder(); } });
+addEventListener('keyup', e => { keys.delete(e.code); });
 
 // ---------------------------------------------------------------- the field
 let field = null, F = null, mode = 'build', flyObj = null, flyProps = [], camMode = 0, fieldT = 0, goals = null, maxI = 0, maxMT = 0;
@@ -705,7 +716,7 @@ function startFlight() {
   if (!field) buildField();
   if (flyObj) field.scene.remove(flyObj);
   // assembled drone as one group in model space
-  const asm = assemble(S.type, B, cur().batPos, cur().solder);
+  const asm = assemble(S.type, B, cur().batPos, cur().solder, { propRev: cur().propRev });
   flyObj = new THREE.Group(); const inner = new THREE.Group(); flyObj.add(inner);
   for (const p of asm.pieces) { p.obj.position.copy(p.pos); p.obj.quaternion.copy(p.quat); p.obj.scale.copy(p.scale); inner.add(p.obj); }
   flyProps = asm.props.map(p => {
@@ -718,7 +729,7 @@ function startFlight() {
   const box = new THREE.Box3().setFromObject(inner);
   const wind = { calm: 0, breeze: 3.5, gusty: 6.5 }[S.wind], wdir = 0.7;
   const c = cur();
-  F = new Flight(S.type, B, R, asm, { wind: new THREE.Vector3(Math.cos(wdir) * wind, 0, Math.sin(wdir) * wind), gust: wind * 0.35, solder: c.solder, threadlock: c.threadlock || !!c.done.tl, bridge: Object.values(c.solder).includes('bridge') && !c.done.smoke });
+  F = new Flight(S.type, B, R, asm, { wind: new THREE.Vector3(Math.cos(wdir) * wind, 0, Math.sin(wdir) * wind), gust: wind * 0.35, solder: c.solder, threadlock: c.threadlock || !!c.done.tl, bridge: Object.values(c.solder).includes('bridge') && !c.done.smoke, propRev: c.propRev || [] });
   F.bottom = Math.max(0.02, F.cg.y - box.min.y);
   F.p.set(0, F.bottom, 0);
   if (S.type === 'wing') { F.p.set(0, F.bottom, 6); }
@@ -969,11 +980,16 @@ function drawMap(T) {
 
 // ---------------------------------------------------------------- camera
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3();
+const camAim = new THREE.Vector3(0, 0.05, -0.05);
 function updateCamera(dt) {
   if (mode === 'build') {
-    const tgt = root.position.clone().add(new THREE.Vector3(0, Math.min(0.12, camSize * 0.15) + 0.0, -0.1));
+    const base = root.position.clone().add(new THREE.Vector3(0, Math.min(0.12, camSize * 0.15) + 0.0, -0.1));
+    camAim.lerp(camFocusOn ? base.clone().lerp(camFocus, 0.6) : base, 1 - Math.exp(-dt * 3));
+    const tgt = camAim;
     rig.pitchMin = -0.25; rig.pitchMax = 1.2;
-    rig.orbit(tgt, _q.setFromEuler(new THREE.Euler(-0.0, 0, 0)), new THREE.Vector3(0, camSize * 0.7 + 0.32, camSize * 1.2 + 0.72), dt, { minDist: 0.15 });
+    // closer and steeper while a step is being worked on, so small parts and screws read clearly
+    const off = camFocusOn ? new THREE.Vector3(0, camSize * 0.8 + 0.26, camSize * 0.8 + 0.3) : new THREE.Vector3(0, camSize * 0.7 + 0.32, camSize * 1.2 + 0.72);
+    rig.orbit(tgt, _q.setFromEuler(new THREE.Euler(-0.0, 0, 0)), off, dt, { minDist: 0.15 });
     camera.near = 0.01; camera.far = 40; camera.updateProjectionMatrix();
     return;
   }
@@ -1001,7 +1017,7 @@ installTouch({ sticks: [{ side: 'l', label: 'THR / YAW', x: ['KeyA', 'KeyD'], y:
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (mode === 'build') { tickAnims(dt); tickSolder(dt); }
+  if (mode === 'build') tickAnims(dt);
   else flightTick(dt);
   tickPuffs(dt);
   updateCamera(dt);
@@ -1021,5 +1037,5 @@ function frame(now) {
   camHint('Pick a tool, click the glowing part · drag to orbit · scroll to zoom');
   importShared();
   requestAnimationFrame(frame);
-  window.__drone = { S, toolObjs, camera, THREE, step: () => currentStep(), get R() { return R; }, get B() { return B; }, get F() { return F; }, get goals() { return goals; }, get ghostObj() { return ghostObj; }, shareLink, startFlight, autoAssemble, endFlight };
+  window.__drone = { S, WB, skipTo: id => { const c = cur(); for (const s of STEPS) { if (s.id === id) break; c.done[s.id] = sig(s.id); if (s.skill) c.solder[s.id] = "good"; } save(); refresh(); }, toolObjs, camera, THREE, step: () => currentStep(), get R() { return R; }, get B() { return B; }, get F() { return F; }, get goals() { return goals; }, get ghostObj() { return ghostObj; }, shareLink, startFlight, autoAssemble, endFlight };
 })();

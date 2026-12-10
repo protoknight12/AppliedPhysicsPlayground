@@ -90,7 +90,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 #toast{position:absolute;left:50%;top:64px;transform:translateX(-50%);max-width:min(560px,90vw);padding:9px 14px;border-radius:10px;font-size:13.5px;background:var(--p1s);border:1px solid var(--line2);opacity:0;transition:opacity .25s;pointer-events:none;text-align:center;z-index:5}
 #toast.show{opacity:1}
 #toast.bad{border-color:var(--bad)}#toast.ok{border-color:var(--ok)}#toast.warn{border-color:var(--warn)}
-#solder{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);width:min(380px,90vw);display:none;background:var(--p1s);border:1px solid var(--line2);border-radius:14px;padding:14px 16px;text-align:center}
+#solder{position:absolute;left:50%;top:64px;transform:translateX(-50%);width:min(360px,90vw);display:none;pointer-events:none;background:var(--p1s);border:1px solid var(--line2);border-radius:14px;padding:14px 16px;text-align:center}
 #solder.show{display:block}
 #solder .meter{height:14px;border-radius:7px;background:linear-gradient(90deg,#2b3a4a 0 45%,#2f8f5a 45% 70%,#8f3a2b 70%);position:relative;margin:12px 0 8px}
 #solder .meter i{position:absolute;top:-3px;bottom:-3px;width:3px;background:#fff;border-radius:2px;left:0}
@@ -144,7 +144,7 @@ body:not(.fly) .fonly,body:not(.fly) .touch{display:none!important}
     <div id="tools" role="toolbar" aria-label="Tools"></div>
   </div>
   <div id="toast" role="status" aria-live="polite"></div>
-  <div id="solder" role="dialog" aria-label="Solder joint"><b>Solder the joint</b><p>Hold <kbd>Space</kbd> or press and hold the button: release while the joint is in the green — wetted and shiny.</p><div class="meter"><i></i></div><button id="solderHold">Hold to heat</button><p id="solderTxt"></p></div>
+  <div id="solder" role="status" aria-label="Solder joint heat"><b>Heating the joint</b><div class="meter"><i></i></div><p>Let go while it's in the green: wetted and shiny. Too early is a cold joint, too long bridges the pads.</p></div>
   <!-- flight HUD -->
   <div class="big fonly" id="fbig"><div>ALT<b id="bAlt">—</b></div><div>SPEED<b id="bSpd">—</b></div><div>BATTERY<b id="bBat">—</b></div></div>
   <div class="call fonly" id="call"></div>
@@ -161,11 +161,13 @@ body:not(.fly) .fonly,body:not(.fly) .touch{display:none!important}
   <div id="stand" class="modal" role="dialog" aria-label="Thrust stand"></div>
   <div id="help" class="modal" role="dialog" aria-label="Help">
     <h2>Drone Workshop</h2>
-    <p>Pick parts on the left, then build the drone on the bench: choose the right tool for each step (click it or press its key) and click the glowing part. The panel on the right is live physics — every number comes from the motors, props and battery you chose, so adding the biggest battery or fastest motor has a cost.</p>
+    <p>Pick parts on the left, then build it by hand on the bench. Every part comes out of the kit loose: drag each one onto its glowing ghost and it snaps when it lines up. Then pick up the right tool and hold it on each glowing screw ring to drive it home. Drag each wire end onto its pad and solder it, and slide the battery along its rail, which moves the CG. Props come in CW and CCW; put one on the wrong motor and it flips on take-off. The panel on the right is live physics — every number comes from the motors, props and battery you chose, so adding the biggest battery or fastest motor has a cost.</p>
     <div class="cols">
       <div><h3>On the bench</h3><table>
         <tr><td>1 – 0, T, K, H</td><td>Pick a tool (hex drivers, Phillips, iron, prop wrench, zip ties, strap, glue, pliers, threadlocker, smoke stopper, hands)</td></tr>
-        <tr><td>Click / Enter</td><td>Use the tool on the glowing part</td></tr>
+        <tr><td>Drag a part</td><td>Drop it on its ghost (the ghost turns green when it will snap)</td></tr>
+        <tr><td>Hold on a ring</td><td>Drive the screw, nut or joint with the tool you hold; keep holding to work through the rest</td></tr>
+        <tr><td>Enter</td><td>Let the bench do the next action for you</td></tr>
         <tr><td>S</td><td>Skip an optional step (threadlocker, smoke stopper) — at your own risk</td></tr>
         <tr><td>X</td><td>X-ray: see inside foam airframes</td></tr>
         <tr><td>G</td><td>Thrust stand: sweep a motor + prop pair and compare up to three setups</td></tr>
