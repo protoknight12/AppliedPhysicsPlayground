@@ -6,8 +6,10 @@ Run with Blender 4.2+ (or the `bpy` module), e.g. `blender -b -P frames.py` or `
 
 - `lib.py` – shared helpers: materials, primitives, lofts, NACA sections, blades, triangulate + GLB export, anchor points
 - `parts_a.py` – motors, props, standoffs
-- `frames.py` – multirotor frames (3"–1000 mm octo) and their anchors
+- `frames.py` – multirotor frames (3"–1000 mm octo) and their anchors. Frames export as separate named nodes (plates, arms, standoffs, landing gear) so the bench can hand them out as a kit; the screw points for each kit piece go into `anchors.json` under `kit`
 - `elec.py` – FCs, ESCs, batteries, receivers, antennas, GPS, cameras, servos, payload
 - `tools.py` – hand tools, soldering station, bench, field props (trees, gate, pad)
-- `planes.py` – fixed-wing and VTOL airframes and their anchors
+- `planes.py` – fixed-wing and VTOL airframes and their anchors, also split into kit pieces (fuselage, wing, tail, booms)
 - `render.py` – Cycles preview renders for checking a model
+
+`frames.py` and `planes.py` write `anchors_frames.json` and `anchors_planes.json`; merge both into `anchors.json` (one object, frame and airframe ids as keys) and delete the partial files.

@@ -24,6 +24,7 @@ export async function loadAll(onProgress) {
 export function model(name, tint) {
   const src = cache.get(name); if (!src) return new THREE.Group();
   const o = src.clone(true);
+  o.userData.kind = name;
   if (tint) o.traverse(m => {
     if (!m.isMesh) return;
     const mats = Array.isArray(m.material) ? m.material : [m.material];
