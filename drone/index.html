@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Drone Workshop · Physics Sandbox</title>
+<meta name="description" content="Build a drone part by part on a 3D workbench — frames, motors, props, ESCs, batteries, flight controllers, antennas — with the right tool for every screw and solder joint, then test-fly it on real physics: thrust, current, battery sag, CG and heat.">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../shared/hud.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script src="../shared/site.js" defer></script>
+<style>
+:root{--accent:#2fd0c0}
+.panel.left{width:304px;max-height:calc(100% - 214px);display:flex;flex-direction:column}
+.panel.right{width:292px;max-height:calc(100% - 214px);display:flex;flex-direction:column}
+.panel .pb{overflow:auto;scrollbar-width:thin;scrollbar-color:#2e3740 transparent;margin:0 -6px;padding:0 6px}
+.seg4{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:2px 0 8px}
+.seg4 button{height:30px;padding:0 4px;font-size:12px}
+.seg4 button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:rgba(47,208,192,.08)}
+.slot{border:1px solid var(--line);border-radius:9px;margin:5px 0;background:rgba(255,255,255,.015)}
+.slot>.sh{display:grid;grid-template-columns:16px 1fr auto;gap:8px;align-items:center;padding:7px 9px;cursor:pointer;width:100%;height:auto;background:none;border:0;text-align:left;border-radius:9px;-webkit-backdrop-filter:none;backdrop-filter:none}
+.slot>.sh:hover{background:rgba(255,255,255,.04)}
+.slot .sn{font:500 10.5px var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--dim)}
+.slot .sv{font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.slot .st{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--dim)}
+.slot .st.done{background:var(--ok);border-color:var(--ok)}
+.slot .st.bad{background:var(--bad);border-color:var(--bad)}
+.slot .st.warn{border-color:var(--warn)}
+.slot .pr{font:500 11.5px var(--mono);color:var(--mute)}
+.opts{padding:2px 6px 8px;display:flex;flex-direction:column;gap:4px}
+.opt{display:block;text-align:left;height:auto;padding:7px 9px;border-radius:7px;font-size:12.5px;line-height:1.35;background:rgba(22,27,33,.7)}
+.opt b{font-weight:600;display:flex;justify-content:space-between;gap:8px}
+.opt b span{font:500 11.5px var(--mono);color:var(--mute)}
+.opt small{display:block;color:var(--mute);font:11.5px/1.4 var(--mono);margin-top:2px}
+.opt[aria-pressed=true]{border-color:var(--accent);background:rgba(47,208,192,.08)}
+.opt.nofit{opacity:.7}
+.opt.nofit small::after{content:" · doesn't fit";color:var(--warn)}
+.bb{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px 6px 8px}
+.bb label{font:500 10.5px var(--mono);color:var(--dim);letter-spacing:.06em;text-transform:uppercase;display:flex;flex-direction:column;gap:3px}
+.bb select{max-width:none;width:100%;height:30px;font-size:12.5px}
+.bb .wide{grid-column:1/-1}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.iss{font-size:12px;line-height:1.4;padding:6px 8px;border-radius:7px;margin:4px 0;border-left:3px solid var(--dim);background:rgba(255,255,255,.03);color:var(--mute)}
+.iss.bad{border-color:var(--bad);color:#ffd0d4}
+.iss.warn{border-color:var(--warn);color:#ffe9b8}
+.iss.info{border-color:var(--ice)}
+#stand{width:min(980px,96vw);max-height:92vh;overflow:auto}
+#stand .st-pick{display:grid;grid-template-columns:2fr 1.2fr 1.2fr;gap:8px;margin:10px 0}
+#stand label{display:flex;flex-direction:column;gap:3px;font:500 11px var(--mono);color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
+#stand select{height:32px;font-size:13px;text-transform:none;letter-spacing:0}
+#stand .st-main{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;align-items:start}
+#stand canvas{width:100%;height:auto;background:rgba(255,255,255,.02);border:1px solid var(--line);border-radius:10px}
+#stand table{border-collapse:collapse;width:100%;font:500 12.5px var(--mono)}
+#stand th{color:var(--dim);font-weight:500;text-align:right;padding:4px 5px;border-bottom:1px solid var(--line2)}
+#stand td{text-align:right;padding:5px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+#stand th:first-child,#stand td:first-child{text-align:left}
+#stand td.bad{color:var(--bad)}#stand td.warn{color:var(--warn)}
+#stand .okc{color:#bff5d8}
+#stPins{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#stPins .pin{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 4px 3px 8px;border:1px solid;border-radius:7px;color:var(--mute)}
+#stPins .pin.live{padding-right:8px}
+#stPins .pin i{width:9px;height:9px;border-radius:50%}
+#stPins .pin button{height:20px;width:20px;padding:0;font-size:13px;line-height:1}
+@media(max-width:760px){#stand .st-pick,#stand .st-main{grid-template-columns:1fr}}
+.iss i{display:block;font-style:normal;color:var(--mute);margin-top:2px;font-size:11.5px}
+.mc{font-size:12.5px;display:flex;gap:7px;align-items:baseline;margin:3px 0;color:var(--mute)}
+.mc b{font:600 12px var(--mono);width:14px;flex:none}
+.mc.ok b{color:var(--ok)}.mc.no b{color:var(--bad)}
+#chart{width:100%;height:150px;display:block;margin:4px 0 2px}
+/* steps + tool belt */
+#bench{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);width:min(860px,calc(100% - 640px));min-width:420px;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+#bench>*{pointer-events:auto}
+#step{background:var(--p1);border:1px solid var(--line);border-radius:12px;padding:9px 12px;-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center}
+#step .k{font:500 10.5px var(--mono);letter-spacing:.08em;color:var(--dim);text-transform:uppercase}
+#step .t{font:600 15px "Inter Tight",Inter,sans-serif;grid-column:1}
+#step .h{font-size:12.5px;color:var(--mute);grid-column:1}
+#step .h.hint{color:var(--warn)}
+#step .acts{grid-column:2;grid-row:1/4;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#step .dots{grid-column:1/-1;display:flex;gap:3px;margin-top:3px}
+#step .dots i{height:4px;flex:1;border-radius:2px;background:rgba(255,255,255,.08)}
+#step .dots i.d{background:var(--ok)}#step .dots i.c{background:var(--accent)}#step .dots i.s{background:var(--warn)}
+#tools{display:flex;gap:5px;justify-content:center;flex-wrap:wrap}
+#tools button{height:auto;padding:5px 5px 4px;display:flex;flex-direction:column;align-items:center;gap:1px;min-width:54px;font-size:11px;line-height:1.2;white-space:nowrap}
+#tools button kbd{font:500 10px var(--mono);color:var(--dim)}
+#tools button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:rgba(47,208,192,.12)}
+#tools .ic{width:22px;height:22px}
+#toast{position:absolute;left:50%;top:64px;transform:translateX(-50%);max-width:min(560px,90vw);padding:9px 14px;border-radius:10px;font-size:13.5px;background:var(--p1s);border:1px solid var(--line2);opacity:0;transition:opacity .25s;pointer-events:none;text-align:center;z-index:5}
+#toast.show{opacity:1}
+#toast.bad{border-color:var(--bad)}#toast.ok{border-color:var(--ok)}#toast.warn{border-color:var(--warn)}
+#solder{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);width:min(380px,90vw);display:none;background:var(--p1s);border:1px solid var(--line2);border-radius:14px;padding:14px 16px;text-align:center}
+#solder.show{display:block}
+#solder .meter{height:14px;border-radius:7px;background:linear-gradient(90deg,#2b3a4a 0 45%,#2f8f5a 45% 70%,#8f3a2b 70%);position:relative;margin:12px 0 8px}
+#solder .meter i{position:absolute;top:-3px;bottom:-3px;width:3px;background:#fff;border-radius:2px;left:0}
+#solder p{margin:4px 0;color:var(--mute);font-size:12.5px}
+/* flight HUD */
+body.fly #parts,body.fly #perf,body.fly #bench,body.fly .bonly{display:none}
+body:not(.fly) .fonly,body:not(.fly) .touch{display:none!important}
+#ftele{width:250px}
+#fright{width:250px}
+.tb{display:grid;grid-template-columns:62px 1fr 46px;gap:6px;align-items:center;font:11.5px var(--mono);color:var(--mute);margin:2px 0}
+.tb .bar{margin:0}
+.tb b{color:var(--ink);font-weight:500;text-align:right}
+#fpvfx{position:absolute;inset:0;pointer-events:none;display:none;background:repeating-linear-gradient(0deg,rgba(255,255,255,.03) 0 1px,transparent 1px 3px);mix-blend-mode:screen}
+#fpvfx.on{display:block}
+#osd{position:absolute;inset:0;pointer-events:none;display:none;font:600 14px var(--mono);color:#fff;text-shadow:0 0 3px #000,0 0 6px #000}
+#osd.on{display:block}
+#osd .c{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:22px}
+#osd .tl{position:absolute;left:8%;top:14%}#osd .tr{position:absolute;right:8%;top:14%;text-align:right}#osd .bl{position:absolute;left:8%;bottom:18%}#osd .br{position:absolute;right:8%;bottom:18%;text-align:right}
+#lap{position:absolute;top:118px;left:50%;transform:translateX(-50%);font:600 13px var(--mono);color:var(--accent);text-shadow:0 0 6px #000}
+@media(max-width:1180px){#bench{width:calc(100% - 28px);min-width:0;bottom:8px}.panel.left,.panel.right{max-height:calc(50% - 110px)}.panel.right{top:auto;bottom:200px}}
+@media(max-width:760px){.panel.left{width:calc(100% - 28px);max-height:34%}.panel.right{display:none}#tools button{min-width:48px;padding:4px}#tools button span{display:none}}
+</style>
+</head>
+<body>
+<canvas id="gl" tabindex="-1" aria-label="3D view: drone workbench"></canvas>
+<div id="loading"><div class="lbox"><div class="ln">Drone Workshop</div><div class="lb"><i></i></div><div class="lt">Loading parts…</div></div></div>
+<div class="hud">
+  <div class="top">
+    <a class="back" href="../">← Sandbox</a><span data-sitenav></span>
+    <h1>Drone Workshop</h1>
+    <select id="mission" aria-label="Mission"></select>
+    <button id="newBtn" class="bonly" title="Start this drone type from scratch">New build</button>
+    <button id="autoBtn" class="bonly" title="Finish every remaining step with the right tool">Auto-assemble</button>
+    <button id="xrayBtn" class="bonly" title="See through foam airframes (X)">X-ray</button>
+    <button id="standBtn" class="bonly" title="Compare motor + prop pairs on a thrust stand (G)">Thrust stand</button>
+    <button id="shareBtn" class="bonly" title="Copy a link to this build">Share</button>
+    <button id="benchBtn" class="fonly" title="Back to the bench (B)">← Bench</button>
+    <button id="camBtn" class="fonly" title="Cycle cameras (C)">Camera: Chase</button>
+    <button id="failBtn" class="fonly" title="Kill one motor to test redundancy">Fail a motor</button>
+    <span class="sp"></span>
+    <button id="flyBtn" class="bonly primary-ish" title="Take it to the field">Test flight ▸</button>
+    <button id="helpBtn" title="Help (H)">Help</button>
+    <button id="setBtn" class="icon" title="Settings" aria-label="Settings"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg></button>
+  </div>
+  <div class="panel left" id="parts"><div class="ph"><div class="sec">Parts</div><button class="col" aria-label="Collapse panel">–</button></div>
+    <div class="pb"><div class="seg4" id="types" role="group" aria-label="Drone type"></div><div id="slots"></div></div></div>
+  <div class="panel right" id="perf"><div class="ph"><div class="sec">Performance</div><button class="col" aria-label="Collapse panel">–</button></div>
+    <div class="pb"><div id="mbox"></div><div id="perfB"></div><div class="sec" id="chartT">Flight time vs battery</div><canvas id="chart" width="560" height="300"></canvas><div class="note" id="chartN"></div><div class="sec">Checks</div><div id="issues"></div></div></div>
+  <div id="bench">
+    <div id="step"></div>
+    <div id="tools" role="toolbar" aria-label="Tools"></div>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="solder" role="dialog" aria-label="Solder joint"><b>Solder the joint</b><p>Hold <kbd>Space</kbd> or press and hold the button: release while the joint is in the green — wetted and shiny.</p><div class="meter"><i></i></div><button id="solderHold">Hold to heat</button><p id="solderTxt"></p></div>
+  <!-- flight HUD -->
+  <div class="big fonly" id="fbig"><div>ALT<b id="bAlt">—</b></div><div>SPEED<b id="bSpd">—</b></div><div>BATTERY<b id="bBat">—</b></div></div>
+  <div class="call fonly" id="call"></div>
+  <div id="lap" class="fonly"></div>
+  <div class="panel left fonly" id="ftele"><div class="ph"><div class="sec">Telemetry</div><button class="col" aria-label="Collapse panel">–</button></div><div class="pb" id="fteleB"></div></div>
+  <div class="panel right fonly" id="fright"><div class="ph"><div class="sec">Motors · ESCs</div><button class="col" aria-label="Collapse panel">–</button></div><div class="pb"><div id="motorsB"></div><div class="sec">Map</div><canvas class="inst" id="map" width="440" height="440"></canvas></div></div>
+  <div class="bottom fonly">
+    <div class="chips" id="chips"></div>
+    <div class="keys" id="keys"></div>
+  </div>
+  <div id="fpvfx"></div>
+  <div id="osd"><div class="tl" id="osdTl"></div><div class="tr" id="osdTr"></div><div class="c">+</div><div class="bl" id="osdBl"></div><div class="br" id="osdBr"></div></div>
+  <div id="msg" class="modal" role="dialog" aria-live="polite"></div>
+  <div id="stand" class="modal" role="dialog" aria-label="Thrust stand"></div>
+  <div id="help" class="modal" role="dialog" aria-label="Help">
+    <h2>Drone Workshop</h2>
+    <p>Pick parts on the left, then build the drone on the bench: choose the right tool for each step (click it or press its key) and click the glowing part. The panel on the right is live physics — every number comes from the motors, props and battery you chose, so adding the biggest battery or fastest motor has a cost.</p>
+    <div class="cols">
+      <div><h3>On the bench</h3><table>
+        <tr><td>1 – 0, T, K, H</td><td>Pick a tool (hex drivers, Phillips, iron, prop wrench, zip ties, strap, glue, pliers, threadlocker, smoke stopper, hands)</td></tr>
+        <tr><td>Click / Enter</td><td>Use the tool on the glowing part</td></tr>
+        <tr><td>S</td><td>Skip an optional step (threadlocker, smoke stopper) — at your own risk</td></tr>
+        <tr><td>X</td><td>X-ray: see inside foam airframes</td></tr>
+        <tr><td>G</td><td>Thrust stand: sweep a motor + prop pair and compare up to three setups</td></tr>
+        <tr><td>Share</td><td>Copy a link to your parts list; whoever opens it builds it themselves</td></tr>
+        <tr><td>Drag · wheel</td><td>Orbit · zoom</td></tr></table></div>
+      <div><h3>In the field</h3><table>
+        <tr><td>Space</td><td>Arm / disarm (planes: arm and hand-launch)</td></tr>
+        <tr><td>W / S</td><td>Throttle (or climb rate with altitude hold)</td></tr>
+        <tr><td>A / D</td><td>Yaw</td></tr>
+        <tr><td>↑ ↓ ← →</td><td>Pitch and roll</td></tr>
+        <tr><td>F</td><td>VTOL: transition to / from wing flight</td></tr>
+        <tr><td>M · C · R · B</td><td>Angle/acro (FPV) · camera · reset · back to bench</td></tr>
+        <tr><td>Gamepad</td><td>A USB radio or gamepad works: left stick throttle/yaw, right stick pitch/roll</td></tr>
+        <tr><td>Ghost</td><td>Gate race: your best lap is saved and a blue ghost flies it next to you</td></tr></table></div>
+    </div>
+    <p><b>The physics.</b> Each motor is a DC machine (Kv, winding resistance, no-load current) driving a prop with thrust T = Ct·ρ·n²·D⁴ and power P = Cp·ρ·n³·D⁵; they settle where motor torque equals prop torque. The battery's voltage follows its discharge curve and sags with current through its internal resistance. Motors, ESCs and the pack heat with I²R. Planes get a lift curve with stall, induced drag from the aspect ratio, and a pitching moment from the static margin between the CG and the neutral point.</p>
+    <p class="note">Models are made in Blender and triangulated. Part numbers are typical for each class of hobby part, not any one brand.</p>
+    <div class="btns"><button id="helpClose" class="primary">Close</button></div>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

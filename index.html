@@ -50,7 +50,7 @@ li{font-size:12.5px;padding:3px 9px;border-radius:6px;border:1px solid var(--lin
 .go{margin-top:auto;padding-top:8px;font-weight:600;display:flex;align-items:center;gap:8px}
 .go i{font-style:normal;transition:transform .2s}
 .card:hover .go i{transform:translateX(4px)}
-.circ .go{color:#b38cff}.fusion .go{color:var(--pink)}.fission .go{color:var(--cher)}.gridc .go{color:var(--grn)}.launch .go{color:var(--org)}.dock .go{color:var(--ice)}.lander .go{color:var(--gold)}.entry .go{color:var(--red)}
+.circ .go{color:#b38cff}.drone .go{color:#2fd0c0}.fusion .go{color:var(--pink)}.fission .go{color:var(--cher)}.gridc .go{color:var(--grn)}.launch .go{color:var(--org)}.dock .go{color:var(--ice)}.lander .go{color:var(--gold)}.entry .go{color:var(--red)}
 footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--dim);font-size:13px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 footer a{color:var(--mute)}footer a:hover{color:var(--ink)}
 @media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.card.wide{grid-template-columns:minmax(0,1fr)}.card.wide canvas{aspect-ratio:16/9;height:auto;border-right:0;border-bottom:1px solid var(--line)}header{grid-template-columns:minmax(0,1fr);padding-top:36px}.stats{text-align:left}}
@@ -63,9 +63,9 @@ footer a{color:var(--mute)}footer a:hover{color:var(--ink)}
     <div>
       <div class="kicker"><img src="favicon.svg" alt="">Physics Sandbox</div>
       <h1>Run a reactor. Fly a spacecraft.<br><span>Break it. Fix it.</span></h1>
-      <p class="lede">Hands-on simulators built from real physics models: control the plasma or the chain reaction, keep a national grid at 50 Hz, build circuits and blow their fuses, then fly a rocket to orbit, dock with a station, land on the Moon and bring a capsule home through the fire.</p>
+      <p class="lede">Hands-on simulators built from real physics models: control the plasma or the chain reaction, keep a national grid at 50 Hz, build circuits and blow their fuses, build and test-fly your own drone, then fly a rocket to orbit, dock with a station, land on the Moon and bring a capsule home through the fire.</p>
     </div>
-    <div class="stats"><div><b>8</b>simulators</div><div><b>0</b>installs</div><div><b>100%</b>in-browser</div></div>
+    <div class="stats"><div><b>9</b>simulators</div><div><b>0</b>installs</div><div><b>100%</b>in-browser</div></div>
   </header>
 
   <main class="grid">
@@ -108,6 +108,18 @@ footer a{color:var(--mute)}footer a:hover{color:var(--ink)}
         <p>An electronics bench on a real circuit solver: wire up batteries, resistors, LEDs, capacitors, fuses, transistors, relays, motors and logic gates, read every voltage and current, then short it, over-volt it or wire it backwards and watch what fails — and why.</p>
         <ul><li>Nodal analysis + Newton</li><li>Live V, I, P and temperature</li><li>Fuses blow · caps explode</li><li>Oscilloscope</li><li>Gates, flip-flops, counters</li><li>12 guided experiments</li></ul>
         <span class="go">Open Circuit Lab <i>→</i></span>
+      </div>
+    </a>
+
+    <div class="group"><h3>Aviation</h3><span>3D workbench · Blender-made parts · 6-DOF flight</span></div>
+    <a class="card drone wide" href="drone/" aria-label="Open Drone Workshop, the drone building and flight simulator">
+      <canvas data-anim="drone" aria-hidden="true"></canvas>
+      <span class="new">NEW</span>
+      <div class="body">
+        <div class="title"><h2>Drone Workshop</h2><span class="tag">Build · solder · test-fly</span></div>
+        <p>Pick a frame, motors, props, ESCs, battery, flight controller, radio and camera for an FPV quad, a camera drone, a fixed-wing or a VTOL quadplane. Assemble it on the bench with the right hex key, iron or prop wrench for each part, then fly it. The biggest battery and the hottest motor won't win: weight, current, sag and heat all push back.</p>
+        <ul><li>Motor Kv · prop Ct/Cp</li><li>Battery sag · C rating</li><li>CG &amp; static margin</li><li>Drag polar · stall</li><li>VTOL transition</li><li>Cold joints · shorts · failsafe</li><li>Thrust stand</li><li>Best-lap ghost</li><li>Share builds by link</li><li>9 missions</li></ul>
+        <span class="go">Open Drone Workshop <i>→</i></span>
       </div>
     </a>
 
@@ -165,6 +177,36 @@ const io = new IntersectionObserver(es => es.forEach(e => { const v = views.get(
 document.querySelectorAll('canvas[data-anim]').forEach(cv => { views.set(cv, { c: cv.getContext('2d'), W: 0, H: 0, visible: true, k: cv.dataset.anim }); size(cv); ro.observe(cv); io.observe(cv); });
 
 const A = {};
+// drone workshop: a quad seen from above, props spinning, carving a figure-eight past gates with a live current/flight-time readout
+A.drone = (c, W, H, t) => {
+  const s = Math.min(W / 16, H / 9);
+  c.strokeStyle = 'rgba(47,208,192,.08)'; c.lineWidth = 1;
+  for (let x = (W / 2) % s; x < W; x += s) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+  for (let y = (H / 2) % s; y < H; y += s) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+  const path = u => [W / 2 + Math.sin(u) * 5.2 * s, H / 2 + Math.sin(2 * u) * 2.3 * s];
+  c.strokeStyle = 'rgba(47,208,192,.28)'; c.setLineDash([4, 6]); c.beginPath();
+  for (let i = 0; i <= 120; i++) { const [x, y] = path(i / 120 * 6.2832); i ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); c.setLineDash([]);
+  [0.8, 2.35, 3.95, 5.5].forEach(u => { const [x, y] = path(u); c.strokeStyle = '#ff6a2a'; c.lineWidth = Math.max(2, s * 0.14); c.beginPath(); c.arc(x, y, 0.75 * s, 0, 6.2832); c.stroke(); });
+  const u = reduce ? 0.4 : t * 0.45, [x, y] = path(u), [x2, y2] = path(u + 0.01), hd = Math.atan2(y2 - y, x2 - x), bank = Math.cos(u) * Math.cos(2 * u);
+  c.save(); c.translate(x, y); c.rotate(hd + Math.PI / 2);
+  const a = 1.05 * s;
+  c.strokeStyle = '#2b3038'; c.lineWidth = s * 0.28; c.lineCap = 'round';
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j]) => { c.beginPath(); c.moveTo(0, 0); c.lineTo(i * a * 0.7, j * a * 0.7); c.stroke(); });
+  c.fillStyle = '#353b44'; c.beginPath(); c.roundRect(-0.38 * s, -0.6 * s, 0.76 * s, 1.2 * s, 0.12 * s); c.fill();
+  c.fillStyle = '#ffc857'; c.fillRect(-0.3 * s, -0.42 * s, 0.6 * s, 0.75 * s);
+  c.fillStyle = '#2fd0c0'; c.fillRect(-0.12 * s, -0.72 * s, 0.24 * s, 0.16 * s);
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j], k) => {
+    const px = i * a * 0.7, py = j * a * 0.7, sp = (k % 2 ? 1 : -1) * t * 40;
+    c.fillStyle = 'rgba(200,225,240,.16)'; c.beginPath(); c.arc(px, py, 0.62 * s, 0, 6.2832); c.fill();
+    c.strokeStyle = 'rgba(220,240,250,.55)'; c.lineWidth = s * 0.08;
+    for (let b = 0; b < 3; b++) { const an = sp + b * 2.094; c.beginPath(); c.moveTo(px, py); c.lineTo(px + Math.cos(an) * 0.6 * s, py + Math.sin(an) * 0.6 * s); c.stroke(); }
+    c.fillStyle = '#c0392b'; c.beginPath(); c.arc(px, py, 0.17 * s, 0, 6.2832); c.fill();
+  });
+  c.restore();
+  const I = 30 + 55 * Math.abs(bank), mins = 4.8 - Math.abs(bank) * 1.2;
+  c.fillStyle = 'rgba(232,236,239,0.7)'; c.font = '500 11px JetBrains Mono, monospace';
+  c.fillText(`6S 1300 mAh · ${I.toFixed(0)} A · ${(25.2 - I * 0.012 - (t % 60) * 0.02).toFixed(1)} V · ~${mins.toFixed(1)} min left`, 12, H - 12);
+};
 // circuit lab: a battery–resistor–LED loop with current dots, a gate blinking, and a capacitor that keeps exploding
 const cP = [];
 A.circ = (c, W, H, t) => {

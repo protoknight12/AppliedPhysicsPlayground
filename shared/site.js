@@ -8,6 +8,7 @@
     { id: 'fission', name: 'Fission reactor', sub: '10 designs · build your own', group: 'Energy', c: '#4fb6ff' },
     { id: 'grid', name: 'Grid operator', sub: 'Keep 50 Hz through a day', group: 'Energy', c: '#5be39a' },
     { id: 'circuits', name: 'Circuit Lab', sub: 'Build circuits · break components', group: 'Electronics', c: '#b38cff' },
+    { id: 'drone', name: 'Drone Workshop', sub: 'Build with tools · test-fly', group: 'Aviation', c: '#2fd0c0' },
     { id: 'launch', name: 'Launch to orbit', sub: 'Two-stage ascent · gravity turn', group: 'Spaceflight', c: '#ff9f43' },
     { id: 'docking', name: 'Orbital docking', sub: 'CW relative motion · 6-DOF RCS', group: 'Spaceflight', c: '#7cc8ff' },
     { id: 'reentry', name: 'Atmospheric entry', sub: 'Lift-vector steering · heat shield', group: 'Spaceflight', c: '#ff6b5a' },
